@@ -68,6 +68,7 @@ pub struct NomadApp {
     drum_panels: HashMap<InstrumentId, DrumViewState>,
     keyboards: HashMap<InstrumentId, KeyboardState>,
     rec_intent: HashMap<InstrumentId, bool>,
+    seq_roll: crate::seq_roll::SeqRollState,
 }
 
 /// Below this width the right column moves under the panel.
@@ -118,6 +119,7 @@ impl NomadApp {
             drum_panels: HashMap::new(),
             keyboards: HashMap::new(),
             rec_intent: HashMap::new(),
+            seq_roll: Default::default(),
         }
     }
 
@@ -195,6 +197,9 @@ impl NomadApp {
             st.armed = self.learn.armed_by_us;
             st.bound.clone_from(&bound);
         }
+        if crate::seq_roll::toggle_wanted(ui.ctx()) {
+            self.seq_roll.open = !self.seq_roll.open;
+        }
         Panel::top("header").show(ui, |ui| crate::header::header(ui, self));
         Panel::top("transport").show(ui, |ui| crate::transport::transport(ui, self));
         crate::transport::save_dialog(&ui.ctx().clone(), self);
@@ -245,7 +250,13 @@ impl NomadApp {
                             Some(inst) => {
                                 let panel = ui.scope(|ui| {
                                     let rec = self.rec_intent.entry(inst.id).or_insert(false);
-                                    seq_view_ui(ui, inst, &mut self.model, rec);
+                                    seq_view_ui(
+                                        ui,
+                                        inst,
+                                        &mut self.model,
+                                        rec,
+                                        &mut self.seq_roll.open,
+                                    );
                                     ui.separator();
                                     let st = self.synth_panels.entry(inst.id).or_default();
                                     synth_sections_ui(ui, st, inst, &mut self.model, now);
@@ -266,6 +277,9 @@ impl NomadApp {
                     }
                 });
         });
+        if let Some(inst) = &synth {
+            crate::seq_roll::seq_roll_window(ui.ctx(), &mut self.seq_roll, inst, &mut self.model);
+        }
         for st in self.synth_panels.values_mut() {
             if let Some(p) = st.touched.take() {
                 self.learn.touch(p);

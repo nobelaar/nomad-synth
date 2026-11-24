@@ -156,6 +156,23 @@ impl StepSequencer {
         }
     }
 
+    /// Take `n` out of the step's chord; removing the root promotes the first extra,
+    /// and removing the last note turns the step off.
+    pub fn remove_note(&mut self, step: usize, n: i64) {
+        if step >= STEPS {
+            return;
+        }
+        let Ok(n) = u8::try_from(n) else { return };
+        if let Some(x) = self.extra[step].iter_mut().find(|x| **x == n) {
+            *x = NONE;
+        } else if n == self.note[step] {
+            match self.extra[step].iter_mut().find(|x| **x != NONE) {
+                Some(x) => self.note[step] = std::mem::replace(x, NONE),
+                None => self.on[step] = 0,
+            }
+        }
+    }
+
     /// Move the whole chord, clamped so no note leaves 0..127.
     pub fn transpose(&mut self, step: usize, delta: i64) {
         if step >= STEPS {

@@ -69,6 +69,7 @@ pub mod learn;
 pub mod model;
 pub mod param_sync;
 pub mod presets;
+pub mod seq_roll;
 pub mod seq_view;
 pub mod spiral;
 pub mod synth_layout;

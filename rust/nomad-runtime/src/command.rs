@@ -64,6 +64,11 @@ pub enum Command {
         step: u8,
         note: u8,
     },
+    SeqRemoveNote {
+        id: InstrumentId,
+        step: u8,
+        note: u8,
+    },
     SeqTranspose {
         id: InstrumentId,
         step: u8,

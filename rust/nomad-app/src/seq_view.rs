@@ -12,7 +12,7 @@ use nomad_runtime::mirror::SeqSnapshot;
 use crate::help::reg;
 use crate::model::{AppModel, InstrumentView};
 use crate::theme::{ACCENT, BG, GREEN, GREY, PLAYHEAD, TROUGH};
-use crate::widgets::knob::wheel_notches;
+use crate::widgets::selector::selector;
 
 pub const ACCENT_VEL: u8 = 127;
 pub const NORMAL_VEL: u8 = 100;
@@ -88,20 +88,8 @@ pub fn step_style(snap: &SeqSnapshot, step: usize, playhead: i32) -> StepStyle {
     }
 }
 
-/// The division after the one closest to `cur`.
-pub fn next_division(cur: f64) -> f64 {
-    let i = (0..DIVS.len())
-        .min_by(|&a, &b| (DIVS[a].0 - cur).abs().total_cmp(&(DIVS[b].0 - cur).abs()))
-        .unwrap_or(0);
-    DIVS[(i + 1) % DIVS.len()].0
-}
-
 pub fn division_label(d: f64) -> &'static str {
     DIVS.iter().find(|x| x.0 == d).map_or("?", |x| x.1)
-}
-
-pub fn next_length(cur: u8) -> u8 {
-    cur % STEPS as u8 + 1
 }
 
 /// `toggle_step`: a plain click toggles (turning on sets velocity 100); an
@@ -128,16 +116,6 @@ pub fn click_command(id: InstrumentId, snap: &SeqSnapshot, step: usize, accent: 
     }
 }
 
-/// Wheel over a step: transpose its chord a semitone per notch (an octave with shift).
-pub fn wheel_command(id: InstrumentId, step: usize, notches: i32, octave: bool) -> Command {
-    let delta = notches.signum() * if octave { 12 } else { 1 };
-    Command::SeqTranspose {
-        id,
-        step: step as u8,
-        delta: delta as i16,
-    }
-}
-
 pub fn rec_label(rec: bool, playing: bool) -> &'static str {
     match (rec, playing) {
         (false, _) => "REC",
@@ -160,12 +138,25 @@ fn flat(
     ui.add(Button::new(RichText::new(text).color(if active { BG } else { GREY })).fill(fill))
 }
 
+/// The clock's step, or the REC cursor when the clock is stopped; -1 when neither.
+pub fn playhead(inst: &InstrumentView, snap: &SeqSnapshot) -> i32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    if inst.shared.eff_running.load(Relaxed) {
+        inst.shared.step.load(Relaxed)
+    } else if snap.rec {
+        i32::from(snap.rec_step)
+    } else {
+        -1
+    }
+}
+
 /// Controls row and the 16 step buttons of one synth's sequencer.
 pub fn seq_view_ui(
     ui: &mut egui::Ui,
     inst: &InstrumentView,
     model: &mut AppModel,
     rec_intent: &mut bool,
+    roll_open: &mut bool,
 ) {
     use std::sync::atomic::Ordering::Relaxed;
     let id = inst.id;
@@ -192,19 +183,29 @@ pub fn seq_view_ui(
             send.push(Command::SeqRest(id));
         }
         ui.add_space(12.0);
-        let b = ui.button(format!("DIV {}", division_label(snap.division)));
-        if reg(b, "seq_div").clicked() {
+        let labels = DIVS.map(|d| d.1);
+        let cur = (0..DIVS.len())
+            .min_by(|&a, &b| {
+                (DIVS[a].0 - snap.division)
+                    .abs()
+                    .total_cmp(&(DIVS[b].0 - snap.division).abs())
+            })
+            .unwrap_or(0);
+        let r = ui.scope(|ui| selector(ui, &labels, cur));
+        reg(r.response, "seq_div");
+        if let Some(i) = r.inner {
             send.push(Command::SeqDivision {
                 id,
-                division: next_division(snap.division),
+                division: DIVS[i].0,
             });
         }
-        let b = ui.button(format!("LEN {}", snap.length));
-        if reg(b, "seq_len").clicked() {
-            send.push(Command::SeqLength {
-                id,
-                length: next_length(snap.length),
-            });
+        let len_label = ui.label("LEN");
+        let mut len = snap.length;
+        let r = ui
+            .add(egui::DragValue::new(&mut len).range(1..=STEPS as u8))
+            .labelled_by(len_label.id);
+        if reg(r, "seq_len").changed() {
+            send.push(Command::SeqLength { id, length: len });
         }
         ui.add_space(12.0);
         let gate_label = reg(ui.label("GATE"), "seq_gate");
@@ -222,15 +223,11 @@ pub fn seq_view_ui(
         if ui.button("CLEAR").clicked() {
             send.push(Command::SeqClear(id));
         }
+        if reg(flat(ui, "ROLL", *roll_open, GREEN), "seq_roll").clicked() {
+            *roll_open = !*roll_open;
+        }
     });
-    // Playhead: the clock's step, or the REC cursor when the clock is stopped.
-    let pos = if playing {
-        inst.shared.step.load(Relaxed)
-    } else if snap.rec {
-        i32::from(snap.rec_step)
-    } else {
-        -1
-    };
+    let pos = playhead(inst, &snap);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for s in 0..STEPS {
@@ -261,12 +258,6 @@ pub fn seq_view_ui(
             if r.clicked() {
                 let accent = ui.input(|i| i.modifiers.shift);
                 send.push(click_command(id, &snap, s, accent));
-            }
-            if r.hovered() {
-                let n = wheel_notches(ui);
-                if n != 0 {
-                    send.push(wheel_command(id, s, n, ui.input(|i| i.modifiers.shift)));
-                }
             }
         }
     });
