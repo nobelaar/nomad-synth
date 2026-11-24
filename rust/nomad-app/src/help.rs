@@ -43,7 +43,12 @@ fn texts() -> &'static HashMap<String, (String, String)> {
 }
 
 /// Texts of controls that only the Rust app has (not in `nomad/gui/help.py`).
-const EXTRA: [(&str, &str, &str); 3] = [
+const EXTRA: [(&str, &str, &str); 4] = [
+    (
+        "seq_roll",
+        "Ventana del secuenciador",
+        "Abre una grilla de notas para editar el patrón y los acordes con el mouse. Atajo: S.",
+    ),
     (
         "tab_spiral",
         "Pestaña Espiral",

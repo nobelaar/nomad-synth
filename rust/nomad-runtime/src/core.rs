@@ -285,6 +285,11 @@ impl AudioCore {
                     s.sequencer.add_note(usize::from(step), i64::from(note));
                 }
             }
+            Command::SeqRemoveNote { id, step, note } => {
+                if let Some(s) = e.synth_mut(id) {
+                    s.sequencer.remove_note(usize::from(step), i64::from(note));
+                }
+            }
             Command::SeqTranspose { id, step, delta } => {
                 if let Some(s) = e.synth_mut(id) {
                     s.sequencer.transpose(usize::from(step), i64::from(delta));

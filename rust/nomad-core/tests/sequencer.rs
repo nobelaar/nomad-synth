@@ -180,3 +180,48 @@ fn stopped_clock_releases_hanging_note() {
     assert_eq!(sink.trace, [0.0, 1.0, 60.0, 100.0, 0.0, 0.0, 60.0, 0.0]);
     assert_eq!(seq.frames_to_event(&clock), nomad_core::clock::FAR);
 }
+
+fn chord_seq() -> StepSequencer {
+    let mut seq = StepSequencer::new(SR);
+    seq.set_step(2, true, Some(60), None);
+    seq.add_note(2, 64);
+    seq.add_note(2, 67);
+    seq
+}
+
+#[test]
+fn remove_extra_note_keeps_root() {
+    let mut seq = chord_seq();
+    seq.remove_note(2, 64);
+    assert_eq!(seq.chord(2), [60, 67]);
+}
+
+#[test]
+fn remove_root_promotes_extra() {
+    let mut seq = chord_seq();
+    seq.remove_note(2, 60);
+    assert_eq!(seq.chord(2), [64, 67]);
+    assert_eq!(seq.on[2], 1);
+}
+
+#[test]
+fn remove_last_note_turns_step_off() {
+    let mut seq = StepSequencer::new(SR);
+    seq.set_step(5, true, Some(60), None);
+    seq.remove_note(5, 60);
+    assert_eq!(seq.on[5], 0);
+}
+
+#[test]
+fn remove_missing_note_is_noop() {
+    let mut seq = chord_seq();
+    seq.remove_note(2, 61);
+    assert_eq!(seq.chord(2), [60, 64, 67]);
+}
+
+#[test]
+fn remove_note_out_of_range_step_is_noop() {
+    let mut seq = chord_seq();
+    seq.remove_note(16, 60);
+    assert_eq!(seq.chord(2), [60, 64, 67]);
+}

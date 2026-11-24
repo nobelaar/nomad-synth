@@ -80,19 +80,6 @@ fn pure_logic_matches_python() {
     ) {
         assert_eq!((d.0, d.1), (want_d, want_n));
     }
-    for x in r["next_division"].as_array().unwrap() {
-        assert_eq!(
-            next_division(x[0].as_f64().unwrap()),
-            x[1].as_f64().unwrap(),
-            "{x}"
-        );
-    }
-    for x in r["next_length"].as_array().unwrap() {
-        assert_eq!(
-            u64::from(next_length(x[0].as_u64().unwrap() as u8)),
-            x[1].as_u64().unwrap()
-        );
-    }
     for x in r["rec"].as_array().unwrap() {
         let (rec, playing) = (x[0].as_bool().unwrap(), x[1].as_bool().unwrap());
         assert_eq!(rec_label(rec, playing), x[2].as_str().unwrap());
@@ -132,26 +119,6 @@ fn click_shift_click_rules() {
 }
 
 #[test]
-fn wheel_transposes_whole_chord_via_command() {
-    assert!(matches!(
-        wheel_command(SYNTH, 4, 1, false),
-        Command::SeqTranspose {
-            step: 4,
-            delta: 1,
-            ..
-        }
-    ));
-    assert!(matches!(
-        wheel_command(SYNTH, 4, -2, false),
-        Command::SeqTranspose { delta: -1, .. }
-    ));
-    assert!(matches!(
-        wheel_command(SYNTH, 4, -1, true),
-        Command::SeqTranspose { delta: -12, .. }
-    ));
-}
-
-#[test]
 fn rec_flow_updates_labels() {
     assert_eq!(rec_label(false, false), "REC");
     assert_eq!(
@@ -170,6 +137,7 @@ struct S {
     model: AppModel,
     core: AudioCore,
     rec: bool,
+    roll: bool,
     midi: Option<MidiSender>,
 }
 
@@ -185,12 +153,13 @@ fn harness() -> Harness<'static, S> {
             |ui, s: &mut S| {
                 theme::apply(ui.ctx());
                 let inst = s.model.view(SYNTH).cloned().unwrap();
-                seq_view_ui(ui, &inst, &mut s.model, &mut s.rec);
+                seq_view_ui(ui, &inst, &mut s.model, &mut s.rec, &mut s.roll);
             },
             S {
                 model,
                 core,
                 rec: false,
+                roll: false,
                 midi,
             },
         );
@@ -323,15 +292,24 @@ fn gate_slider_sends_gate() {
 }
 
 #[test]
-fn div_len_buttons_cycle() {
+fn div_selector_picks_directly() {
     let mut h = harness();
-    h.get_by_label("DIV 1/16").click();
+    h.get_by_label("1/2").click();
     h.run_steps(2);
     step(&mut h);
-    assert_eq!(snap(&h).division, 0.5);
-    assert!(h.query_by_label("DIV 1/8").is_some());
-    h.get_by_label("LEN 16").click();
+    assert_eq!(snap(&h).division, 2.0);
+}
+
+#[test]
+fn len_drag_value_sets_length() {
+    let mut h = harness();
+    let dv = h.get_by_role(egui::accesskit::Role::SpinButton);
+    dv.click();
     h.run_steps(2);
+    h.event(Event::Text("3".into()));
+    h.run_steps(1);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
     step(&mut h);
-    assert_eq!(snap(&h).length, 1);
+    assert_eq!(snap(&h).length, 3);
 }
