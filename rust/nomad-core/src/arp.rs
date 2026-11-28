@@ -165,7 +165,11 @@ impl Arpeggiator {
 
     /// Clamp to [0.05, 1.0]; non-finite -> 0.5 (as the sequencer).
     pub fn set_gate(&mut self, v: f64) {
-        self.gate = if v.is_finite() { v.clamp(0.05, 1.0) } else { 0.5 };
+        self.gate = if v.is_finite() {
+            v.clamp(0.05, 1.0)
+        } else {
+            0.5
+        };
     }
 
     pub fn division(&self) -> f64 {
@@ -306,7 +310,10 @@ impl Arpeggiator {
         }
         let note = notes[pick(self.mode, len, self.idx, self.rng.next_u64())];
         self.idx += 1;
-        sink.note_on(i64::from(note), f64::from(self.vel[usize::from(note % 128)]) / 127.0);
+        sink.note_on(
+            i64::from(note),
+            f64::from(self.vel[usize::from(note % 128)]) / 127.0,
+        );
         self.cur = note;
         let frames = self.gate * self.grid.step_beats(0) * 60.0 * self.sr / clock.bpm;
         self.left = (frames as i64).max(1);

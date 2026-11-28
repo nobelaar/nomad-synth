@@ -598,6 +598,13 @@ impl Engine {
                     m.seq_enabled.store(sq.enabled, Relaxed);
                     m.seq_rec.store(sq.rec, Relaxed);
                     m.seq_rec_step.store(sq.rec_step as u8, Relaxed);
+                    let ar = &s.arp;
+                    m.arp_enabled.store(ar.enabled, Relaxed);
+                    m.arp_mode.store(ar.mode.index(), Relaxed);
+                    m.arp_octaves.store(ar.octaves(), Relaxed);
+                    m.arp_division.set(ar.division());
+                    m.arp_gate.set(ar.gate());
+                    m.arp_latch.store(ar.latch, Relaxed);
                     let held = s.held_mask();
                     m.active_notes[0].store(held as u64, Relaxed);
                     m.active_notes[1].store((held >> 64) as u64, Relaxed);

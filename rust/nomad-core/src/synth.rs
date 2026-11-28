@@ -5,12 +5,12 @@
 //! in call order, which matches Python draining its queue before every block.
 //! The clock is not owned here (topology is M1-D): it is passed in.
 
+use crate::arp::{ArpSetting, Arpeggiator};
 use crate::clock::Clock;
 use crate::lfo::Lfo;
 use crate::modmatrix::{ModMatrix, NUM_SLOTS, Sources};
 use crate::mods::Mods;
 use crate::params::{ParamValues, SYNTH_PARAMS, default_values, pid};
-use crate::arp::{ArpSetting, Arpeggiator};
 use crate::sequencer::StepSequencer;
 use crate::smoother::Smoother;
 use crate::voice_manager::VoiceManager;

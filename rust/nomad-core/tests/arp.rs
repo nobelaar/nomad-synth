@@ -10,7 +10,10 @@ fn ex(base: &[u8], mode: ArpMode, oct: u8) -> Vec<u8> {
 
 #[test]
 fn up_stacks_octaves_ascending() {
-    assert_eq!(ex(&[67, 60, 64], ArpMode::Up, 2), vec![60, 64, 67, 72, 76, 79]);
+    assert_eq!(
+        ex(&[67, 60, 64], ArpMode::Up, 2),
+        vec![60, 64, 67, 72, 76, 79]
+    );
 }
 #[test]
 fn sorted_modes_dedup_overlapping_octaves() {
@@ -18,7 +21,10 @@ fn sorted_modes_dedup_overlapping_octaves() {
 }
 #[test]
 fn as_played_keeps_press_order_and_stacks_octaves() {
-    assert_eq!(ex(&[67, 60, 64], ArpMode::AsPlayed, 2), vec![67, 60, 64, 79, 72, 76]);
+    assert_eq!(
+        ex(&[67, 60, 64], ArpMode::AsPlayed, 2),
+        vec![67, 60, 64, 79, 72, 76]
+    );
 }
 #[test]
 fn notes_above_127_are_dropped_and_can_empty_the_list() {
@@ -39,7 +45,11 @@ fn pick_up_down_and_as_played() {
 }
 #[test]
 fn pick_up_down_bounces_without_repeating_ends() {
-    let seq = |len| (0..8).map(|i| pick(ArpMode::UpDown, len, i, 0)).collect::<Vec<_>>();
+    let seq = |len| {
+        (0..8)
+            .map(|i| pick(ArpMode::UpDown, len, i, 0))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(seq(3), [0, 1, 2, 1, 0, 1, 2, 1]);
     assert_eq!(seq(2), [0, 1, 0, 1, 0, 1, 0, 1]);
     assert_eq!(seq(1), [0; 8]);
@@ -361,7 +371,11 @@ fn hitting_play_with_a_note_sounding_does_not_double_fire_or_hang() {
     a.advance(1000, &mut s); // gate has 2000 frames left
     let mut c = running(120.0);
     a.poll(&c, 1, &mut s);
-    assert_eq!(ev(&s), [(true, 60)], "joining mid-step waits for the next boundary");
+    assert_eq!(
+        ev(&s),
+        [(true, 60)],
+        "joining mid-step waits for the next boundary"
+    );
     tick(&mut a, &mut c, &mut s, 2000);
     assert_eq!(ev(&s), [(true, 60), (false, 60)]);
     tick(&mut a, &mut c, &mut s, 4000);
@@ -380,6 +394,9 @@ fn stopping_play_hands_back_to_the_fallback() {
         a.advance(3000, &mut s);
         a.poll(&st, 1, &mut s);
     }
-    assert!(s.0.iter().filter(|e| e.0).count() > ons_before, "fallback plays on");
+    assert!(
+        s.0.iter().filter(|e| e.0).count() > ons_before,
+        "fallback plays on"
+    );
     assert_alternates(&s);
 }

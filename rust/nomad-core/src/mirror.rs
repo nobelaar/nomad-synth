@@ -79,6 +79,12 @@ pub struct InstrumentShared {
     pub seq_enabled: AtomicBool,
     pub seq_rec: AtomicBool,
     pub seq_rec_step: AtomicU8,
+    pub arp_enabled: AtomicBool,
+    pub arp_mode: AtomicU8,
+    pub arp_octaves: AtomicU8,
+    pub arp_division: AtomicF64,
+    pub arp_gate: AtomicF64,
+    pub arp_latch: AtomicBool,
     /// Held keys, a 128-bit mask in two words.
     pub active_notes: [AtomicU64; 2],
     pub voices: AtomicU8,
@@ -104,6 +110,17 @@ pub struct SeqSnapshot {
     pub enabled: bool,
     pub rec: bool,
     pub rec_step: u8,
+}
+
+/// A copy of a synth's arpeggiator settings as the mirror holds them (`mode` is `ArpMode::index`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArpSnapshot {
+    pub enabled: bool,
+    pub mode: u8,
+    pub octaves: u8,
+    pub division: f64,
+    pub gate: f64,
+    pub latch: bool,
 }
 
 /// A copy of a drum machine as the mirror holds it.
@@ -142,6 +159,12 @@ impl InstrumentShared {
             seq_enabled: AtomicBool::new(false),
             seq_rec: AtomicBool::new(false),
             seq_rec_step: AtomicU8::new(0),
+            arp_enabled: AtomicBool::new(false),
+            arp_mode: AtomicU8::new(0),
+            arp_octaves: AtomicU8::new(1),
+            arp_division: AtomicF64::new(0.25),
+            arp_gate: AtomicF64::new(0.5),
+            arp_latch: AtomicBool::new(false),
             active_notes: [AtomicU64::new(0), AtomicU64::new(0)],
             voices: AtomicU8::new(0),
             voice_state: std::array::from_fn(|_| f64s()),
@@ -186,6 +209,15 @@ impl InstrumentShared {
         out.enabled = self.seq_enabled.load(Relaxed);
         out.rec = self.seq_rec.load(Relaxed);
         out.rec_step = self.seq_rec_step.load(Relaxed);
+    }
+
+    pub fn arp_snapshot(&self, out: &mut ArpSnapshot) {
+        out.enabled = self.arp_enabled.load(Relaxed);
+        out.mode = self.arp_mode.load(Relaxed);
+        out.octaves = self.arp_octaves.load(Relaxed);
+        out.division = self.arp_division.get();
+        out.gate = self.arp_gate.get();
+        out.latch = self.arp_latch.load(Relaxed);
     }
 
     pub fn drum_snapshot(&self, out: &mut DrumSnapshot) {
