@@ -400,3 +400,77 @@ fn stopping_play_hands_back_to_the_fallback() {
     );
     assert_alternates(&s);
 }
+
+// ---- final-review fixes ---------------------------------------------------------
+
+#[test]
+fn raising_the_division_live_does_not_silence_the_arp() {
+    let (mut a, mut c, mut s) = (arp(), running(120.0), Rec::default());
+    hold(&mut a, &[60, 64]);
+    a.poll(&c, 1, &mut s);
+    for _ in 0..960 {
+        tick(&mut a, &mut c, &mut s, 3000); // 60 s at 1/16
+    }
+    a.set_division(1.0);
+    s.0.clear();
+    for _ in 0..320 {
+        tick(&mut a, &mut c, &mut s, 3000); // 20 s = 40 beats
+    }
+    let ons = s.0.iter().filter(|e| e.0).count();
+    assert!(ons >= 30, "only {ons} notes in 20 s after raising DIV");
+}
+
+#[test]
+fn octave_copies_keep_the_velocity_of_the_pressed_key() {
+    let (mut a, mut c, mut s) = (arp(), running(120.0), Rec::default());
+    a.set_octaves(2);
+    a.key_down(60, 20);
+    a.poll(&c, 1, &mut s);
+    for _ in 0..3 {
+        tick(&mut a, &mut c, &mut s, 3000);
+    }
+    let ons: Vec<(i64, f64)> = s.0.iter().filter(|e| e.0).map(|e| (e.1, e.2)).collect();
+    assert_eq!(ons, [(60, 20.0 / 127.0), (72, 20.0 / 127.0)]);
+}
+
+#[test]
+fn stopping_play_silences_a_latched_arp_with_no_keys_down() {
+    let (mut a, mut c, mut s) = (arp(), running(120.0), Rec::default());
+    a.set_latch_on(true, &mut s);
+    a.key_down(60, 100);
+    a.poll(&c, 1, &mut s);
+    a.key_up(60, &mut s);
+    tick(&mut a, &mut c, &mut s, 3000);
+    let st = stopped(120.0);
+    a.poll(&st, 1, &mut s);
+    s.0.clear();
+    for _ in 0..40 {
+        a.advance(3000, &mut s);
+        a.poll(&st, 1, &mut s);
+    }
+    assert!(
+        s.0.iter().all(|e| !e.0),
+        "no note_on after STOP: {:?}",
+        ev(&s)
+    );
+    assert_eq!(a.frames_to_event(&st), FAR);
+    assert_alternates(&s);
+}
+
+#[test]
+fn stopping_play_with_keys_still_down_keeps_the_fallback() {
+    let (mut a, c, mut s) = (arp(), running(120.0), Rec::default());
+    a.key_down(60, 100);
+    a.poll(&c, 1, &mut s);
+    let st = stopped(120.0);
+    a.poll(&st, 1, &mut s);
+    s.0.clear();
+    for _ in 0..12 {
+        a.advance(3000, &mut s);
+        a.poll(&st, 1, &mut s);
+    }
+    assert!(
+        s.0.iter().any(|e| e.0),
+        "held key keeps arpeggiating on the fallback"
+    );
+}

@@ -123,6 +123,8 @@ pub struct Arpeggiator {
     left: i64,
     sr: f64,
     rng: NumpyRng,
+    /// The transport was running at the last poll (a STOP edge silences a latched arp).
+    was_running: bool,
     /// Own clock for when the transport is stopped: runs while keys are held.
     free: Clock,
 }
@@ -147,6 +149,7 @@ impl Arpeggiator {
             left: FAR,
             sr: sample_rate,
             rng: NumpyRng::new(0xA4B),
+            was_running: false,
             free: Clock::new(sample_rate),
         }
     }
@@ -179,7 +182,13 @@ impl Arpeggiator {
     /// Snapped to the allowed divisions; non-finite is ignored.
     pub fn set_division(&mut self, d: f64) {
         if d.is_finite() {
-            self.grid.division = snap_division(d);
+            let snapped = snap_division(d);
+            if snapped != self.grid.division {
+                // Step numbers count in the old grid: a coarser one would sit below
+                // `last` and stay silent for minutes. Wait for the next new boundary.
+                self.tracker = StepTracker::new();
+            }
+            self.grid.division = snapped;
         }
     }
 
@@ -268,6 +277,13 @@ impl Arpeggiator {
             self.release(sink);
             return;
         }
+        let stopped_now = self.was_running && !clock.running;
+        self.was_running = clock.running;
+        if stopped_now && self.down == 0 {
+            // STOP with nothing physically held (latched chord): silence, as the sequencer.
+            self.release(sink);
+            return;
+        }
         if clock.running {
             self.free.stop();
             if self.tracker.poll(&self.grid, clock, clock_id).is_some() {
@@ -310,9 +326,17 @@ impl Arpeggiator {
         }
         let note = notes[pick(self.mode, len, self.idx, self.rng.next_u64())];
         self.idx += 1;
+        // The octave copies keep the velocity of the key that was pressed.
+        let key = (0..self.octaves)
+            .find_map(|k| {
+                base[..n]
+                    .iter()
+                    .find(|&&b| u16::from(b) + 12 * u16::from(k) == u16::from(note))
+            })
+            .map_or(note, |&b| b);
         sink.note_on(
             i64::from(note),
-            f64::from(self.vel[usize::from(note % 128)]) / 127.0,
+            f64::from(self.vel[usize::from(key % 128)]) / 127.0,
         );
         self.cur = note;
         let frames = self.gate * self.grid.step_beats(0) * 60.0 * self.sr / clock.bpm;
