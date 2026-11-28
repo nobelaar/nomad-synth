@@ -1,6 +1,7 @@
 //! The audio-thread API must not allocate: a counting global allocator that only
 //! counts while a thread-local flag is on, plus a backtrace of the first hit.
 
+use nomad_core::arp::{ArpMode, ArpSetting};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Mutex;
@@ -85,6 +86,44 @@ fn busy_engine() -> Engine {
     e
 }
 
+/// Arp on with a latched 6-note chord, random over 4 octaves.
+fn arp_engine(play: bool) -> Engine {
+    let mut e = Engine::new(SR, 8);
+    let s = e.synth_mut(SYNTH).unwrap();
+    for st in [
+        ArpSetting::Enabled(true),
+        ArpSetting::Latch(true),
+        ArpSetting::Mode(ArpMode::Random),
+        ArpSetting::Octaves(4),
+    ] {
+        s.apply_arp(st);
+    }
+    for n in [48, 52, 55, 59, 62, 65] {
+        e.note_on(n, 0.8);
+    }
+    if play {
+        e.start(SYNTH); // transport running; otherwise the fallback clock plays
+    }
+    e
+}
+
+#[test]
+fn arp_render_is_allocation_free() {
+    for play in [true, false] {
+        let mut e = arp_engine(play);
+        let mut out = vec![0.0; 256];
+        assert_no_alloc(&format!("arp render, transport {play}"), || {
+            for _ in 0..(2 * 48000 / 256) {
+                e.render(&mut out);
+            }
+        });
+        assert!(
+            out.iter().any(|x| *x != 0.0) || e.synth_mut(SYNTH).unwrap().active_voices() > 0,
+            "the arp must actually sound (transport {play})"
+        );
+    }
+}
+
 #[test]
 fn render_is_allocation_free() {
     for block in [37, 256, 512] {
@@ -126,6 +165,19 @@ fn commands_are_allocation_free() {
         sq.record_off(&Clock::new(SR));
         sq.arm(false);
         sq.clear();
+        for st in [
+            ArpSetting::Latch(true),
+            ArpSetting::Mode(ArpMode::UpDown),
+            ArpSetting::Octaves(3),
+            ArpSetting::Division(0.5),
+            ArpSetting::Gate(0.9),
+            ArpSetting::Enabled(true),
+        ] {
+            s.apply_arp(st);
+        }
+        s.note_on(60, 0.7, &Clock::new(SR));
+        s.note_off(60, &Clock::new(SR));
+        s.apply_arp(ArpSetting::Enabled(false));
         e.stop(SYNTH);
         e.start(SYNTH);
         e.set_bpm(DRUMS, 133.0);
