@@ -281,3 +281,105 @@ fn random_mode_is_deterministic_per_instance() {
     };
     assert_eq!(run(), run());
 }
+
+// ---- fallback clock (transport stopped) ---------------------------------------
+
+fn stopped(bpm: f64) -> Clock {
+    let mut c = Clock::new(SR);
+    c.bpm = bpm;
+    c
+}
+
+/// Never two `note_on` in a row, every `note_off` matches the sounding note.
+fn assert_alternates(s: &Rec) {
+    let mut sounding: Option<i64> = None;
+    for &(on, n) in &ev(s) {
+        if on {
+            assert_eq!(sounding, None, "note_on while {sounding:?} still sounds");
+            sounding = Some(n);
+        } else {
+            assert_eq!(sounding, Some(n));
+            sounding = None;
+        }
+    }
+}
+
+#[test]
+fn stopped_transport_still_plays() {
+    let (mut a, c, mut s) = (arp(), stopped(120.0), Rec::default());
+    a.key_down(60, 100);
+    a.poll(&c, 1, &mut s);
+    assert_eq!(ev(&s), [(true, 60)]);
+    assert_eq!(a.frames_to_event(&c), 3000);
+    a.advance(3000, &mut s);
+    assert_eq!(ev(&s), [(true, 60), (false, 60)]);
+    assert_eq!(a.frames_to_event(&c), 3000);
+    a.advance(3000, &mut s);
+    a.poll(&c, 1, &mut s);
+    assert_eq!(ev(&s), [(true, 60), (false, 60), (true, 60)]);
+}
+
+#[test]
+fn fallback_clock_follows_the_synth_tempo() {
+    let (mut a, c, mut s) = (arp(), stopped(60.0), Rec::default());
+    a.key_down(60, 100);
+    a.poll(&c, 1, &mut s);
+    assert_eq!(a.frames_to_event(&c), 6000);
+}
+
+#[test]
+fn fallback_stops_when_no_keys() {
+    let (mut a, c, mut s) = (arp(), stopped(120.0), Rec::default());
+    a.key_down(60, 100);
+    a.poll(&c, 1, &mut s);
+    a.key_up(60, &mut s);
+    assert_eq!(ev(&s), [(true, 60), (false, 60)]);
+    assert_eq!(a.frames_to_event(&c), FAR);
+    for _ in 0..100 {
+        a.advance(1000, &mut s);
+        a.poll(&c, 1, &mut s);
+    }
+    assert_eq!(s.0.len(), 2, "no further events");
+    assert_eq!(a.frames_to_event(&c), FAR);
+}
+
+#[test]
+fn idle_stopped_arp_emits_nothing() {
+    let (mut a, c, mut s) = (arp(), stopped(120.0), Rec::default());
+    a.poll(&c, 1, &mut s);
+    a.advance(48000, &mut s);
+    a.poll(&c, 1, &mut s);
+    assert!(s.0.is_empty());
+    assert_eq!(a.frames_to_event(&c), FAR);
+}
+
+#[test]
+fn hitting_play_with_a_note_sounding_does_not_double_fire_or_hang() {
+    let (mut a, st, mut s) = (arp(), stopped(120.0), Rec::default());
+    a.key_down(60, 100);
+    a.poll(&st, 1, &mut s);
+    a.advance(1000, &mut s); // gate has 2000 frames left
+    let mut c = running(120.0);
+    a.poll(&c, 1, &mut s);
+    assert_eq!(ev(&s), [(true, 60)], "joining mid-step waits for the next boundary");
+    tick(&mut a, &mut c, &mut s, 2000);
+    assert_eq!(ev(&s), [(true, 60), (false, 60)]);
+    tick(&mut a, &mut c, &mut s, 4000);
+    assert_eq!(ev(&s), [(true, 60), (false, 60), (true, 60)]);
+    assert_alternates(&s);
+}
+
+#[test]
+fn stopping_play_hands_back_to_the_fallback() {
+    let (mut a, c, mut s) = (arp(), running(120.0), Rec::default());
+    hold(&mut a, &[60, 64]);
+    a.poll(&c, 1, &mut s);
+    let ons_before = s.0.iter().filter(|e| e.0).count();
+    let st = stopped(120.0);
+    for _ in 0..12 {
+        a.advance(3000, &mut s);
+        a.poll(&st, 1, &mut s);
+    }
+    assert!(s.0.iter().filter(|e| e.0).count() > ons_before, "fallback plays on");
+    assert_alternates(&s);
+}

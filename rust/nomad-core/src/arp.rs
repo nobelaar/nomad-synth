@@ -84,6 +84,9 @@ pub fn pick(mode: ArpMode, len: usize, i: u64, rnd: u64) -> usize {
     }) as usize
 }
 
+/// `clock_id` of the fallback clock, so the tracker sees a source switch.
+const FREE_ID: u64 = u64::MAX;
+
 /// One arpeggiator setting, as `Command::Arp` carries it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ArpSetting {
@@ -120,6 +123,8 @@ pub struct Arpeggiator {
     left: i64,
     sr: f64,
     rng: NumpyRng,
+    /// Own clock for when the transport is stopped: runs while keys are held.
+    free: Clock,
 }
 
 impl Arpeggiator {
@@ -142,6 +147,7 @@ impl Arpeggiator {
             left: FAR,
             sr: sample_rate,
             rng: NumpyRng::new(0xA4B),
+            free: Clock::new(sample_rate),
         }
     }
 
@@ -258,12 +264,23 @@ impl Arpeggiator {
             self.release(sink);
             return;
         }
-        if !clock.running {
-            self.stop(sink);
+        if clock.running {
+            self.free.stop();
+            if self.tracker.poll(&self.grid, clock, clock_id).is_some() {
+                self.on_step(clock, sink);
+            }
             return;
         }
-        if self.tracker.poll(&self.grid, clock, clock_id).is_some() {
-            self.on_step(clock, sink);
+        // Transport stopped: arpeggiate on the fallback clock, at the synth's tempo.
+        self.free.bpm = clock.bpm;
+        if self.set != 0 {
+            self.free.start();
+        } else {
+            self.free.stop();
+        }
+        if self.tracker.poll(&self.grid, &self.free, FREE_ID).is_some() {
+            let free = self.free.clone();
+            self.on_step(&free, sink);
         }
     }
 
@@ -296,14 +313,21 @@ impl Arpeggiator {
     }
 
     pub fn frames_to_event(&self, clock: &Clock) -> i64 {
-        if self.enabled && self.set != 0 {
-            self.left.min(self.tracker.frames_to_event(&self.grid, clock))
-        } else {
-            self.left
+        if !(self.enabled && self.set != 0) {
+            return self.left;
         }
+        let grid = if clock.running {
+            self.tracker.frames_to_event(&self.grid, clock)
+        } else {
+            let mut free = self.free.clone();
+            free.bpm = clock.bpm;
+            self.tracker.frames_to_event(&self.grid, &free)
+        };
+        self.left.min(grid)
     }
 
     pub fn advance(&mut self, n: i64, sink: &mut impl NoteSink) {
+        self.free.advance(n); // no-op unless the fallback clock runs
         if self.cur != NONE {
             self.left -= n;
             if self.left <= 0 {
