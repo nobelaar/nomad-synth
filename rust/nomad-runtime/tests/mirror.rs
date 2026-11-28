@@ -1,8 +1,9 @@
 use std::sync::atomic::Ordering::Relaxed;
 
+use nomad_core::arp::{ArpMode, ArpSetting};
 use nomad_core::engine::{Engine, InstrumentId, Kind, build_instance};
 use nomad_core::params::{SYNTH_PARAMS, pid};
-use nomad_runtime::mirror::{DrumSnapshot, SeqSnapshot};
+use nomad_runtime::mirror::{ArpSnapshot, DrumSnapshot, SeqSnapshot};
 use nomad_runtime::{AudioCore, Command, create};
 
 const SR: f64 = 48000.0;
@@ -219,4 +220,53 @@ fn voice_mirror_reports_real_pitch_and_the_tap_fills() {
         m.voice_views().iter().all(|v| v.amp == 0.0),
         "silent after release"
     );
+}
+
+#[test]
+fn arp_commands_reach_the_mirror() {
+    let e = Engine::new(SR, 8);
+    let m = e.shared(SYNTH).unwrap();
+    let (mut core, mut ctl) = create(e, SR);
+    for setting in [
+        ArpSetting::Enabled(true),
+        ArpSetting::Mode(ArpMode::Down),
+        ArpSetting::Octaves(3),
+        ArpSetting::Division(0.5),
+        ArpSetting::Gate(0.8),
+        ArpSetting::Latch(true),
+    ] {
+        ctl.send(Command::Arp { id: SYNTH, setting });
+    }
+    render(&mut core, 512);
+    let mut a = ArpSnapshot::default();
+    m.arp_snapshot(&mut a);
+    let want = ArpSnapshot {
+        enabled: true,
+        mode: 1,
+        octaves: 3,
+        division: 0.5,
+        gate: 0.8,
+        latch: true,
+    };
+    assert_eq!(a, want);
+}
+
+#[test]
+fn seq_enable_turns_arp_off_in_the_mirror() {
+    let e = Engine::new(SR, 8);
+    let m = e.shared(SYNTH).unwrap();
+    let (mut core, mut ctl) = create(e, SR);
+    ctl.send(Command::Arp {
+        id: SYNTH,
+        setting: ArpSetting::Enabled(true),
+    });
+    ctl.send(Command::SeqEnabled {
+        id: SYNTH,
+        enabled: true,
+    });
+    render(&mut core, 512);
+    let mut a = ArpSnapshot::default();
+    m.arp_snapshot(&mut a);
+    assert!(!a.enabled);
+    assert!(m.seq_enabled.load(Relaxed));
 }

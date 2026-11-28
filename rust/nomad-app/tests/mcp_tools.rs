@@ -972,3 +972,110 @@ fn save_preset_does_not_overwrite_without_flag() {
     .unwrap_err();
     assert!(e.contains("overwrite"), "{e}");
 }
+
+fn state_field(h: &mut Harness<'static, S>, id: &Value, key: &str) -> Value {
+    let st = call(h, "get_state", json!({})).unwrap();
+    st["instruments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| &i["id"] == id)
+        .unwrap()[key]
+        .clone()
+}
+
+#[test]
+fn arp_enable_toggles_and_get_state_reports_it() {
+    let mut h = harness(&temp_dir("arpen"));
+    let id = call(&mut h, "add_instrument", json!({ "kind": "synth" })).unwrap()["id"].clone();
+    assert_eq!(state_field(&mut h, &id, "arp_enabled"), json!(false));
+    call(&mut h, "arp_enable", json!({ "id": id, "enabled": true })).unwrap();
+    step(&mut h);
+    assert_eq!(state_field(&mut h, &id, "arp_enabled"), json!(true));
+    call(&mut h, "arp_enable", json!({ "id": id, "enabled": false })).unwrap();
+    step(&mut h);
+    assert_eq!(state_field(&mut h, &id, "arp_enabled"), json!(false));
+    let e = call(&mut h, "arp_enable", json!({ "id": id })).unwrap_err();
+    assert!(e.contains("enabled"), "{e}");
+}
+
+#[test]
+fn arp_enable_turns_the_sequencer_off() {
+    let mut h = harness(&temp_dir("arpseq"));
+    let id = call(&mut h, "add_instrument", json!({ "kind": "synth" })).unwrap()["id"].clone();
+    call(&mut h, "seq_enable", json!({ "id": id, "enabled": true })).unwrap();
+    step(&mut h);
+    assert_eq!(state_field(&mut h, &id, "seq_enabled"), json!(true));
+    call(&mut h, "arp_enable", json!({ "id": id, "enabled": true })).unwrap();
+    step(&mut h);
+    assert_eq!(state_field(&mut h, &id, "seq_enabled"), json!(false));
+    assert_eq!(state_field(&mut h, &id, "arp_enabled"), json!(true));
+}
+
+#[test]
+fn arp_config_applies_settings() {
+    let mut h = harness(&temp_dir("arpcfg"));
+    let id = call(&mut h, "add_instrument", json!({ "kind": "synth" })).unwrap()["id"].clone();
+    call(
+        &mut h,
+        "arp_config",
+        json!({ "id": id, "mode": "down", "octaves": 3, "division": 0.5, "gate": 0.8, "latch": true }),
+    )
+    .unwrap();
+    step(&mut h);
+    let mut a = nomad_runtime::mirror::ArpSnapshot::default();
+    h.state()
+        .app
+        .model
+        .view(id.as_u64().unwrap() as u32)
+        .unwrap()
+        .shared
+        .arp_snapshot(&mut a);
+    assert_eq!(
+        (a.mode, a.octaves, a.division, a.gate, a.latch),
+        (1, 3, 0.5, 0.8, true)
+    );
+    for (name, mode) in [("up", 0), ("updown", 2), ("random", 3), ("asplayed", 4)] {
+        call(&mut h, "arp_config", json!({ "id": id, "mode": name })).unwrap();
+        step(&mut h);
+        h.state()
+            .app
+            .model
+            .view(id.as_u64().unwrap() as u32)
+            .unwrap()
+            .shared
+            .arp_snapshot(&mut a);
+        assert_eq!(a.mode, mode, "{name}");
+    }
+}
+
+#[test]
+fn arp_config_rejects_bad_input() {
+    let mut h = harness(&temp_dir("arpbad"));
+    let id = call(&mut h, "add_instrument", json!({ "kind": "synth" })).unwrap()["id"].clone();
+    for args in [
+        json!({ "id": id }),
+        json!({ "id": id, "mode": "sideways" }),
+        json!({ "id": id, "octaves": 9 }),
+        json!({ "id": id, "octaves": 0 }),
+        json!({ "id": id, "gate": "x" }),
+        json!({ "id": id, "latch": "yes" }),
+    ] {
+        let e = call(&mut h, "arp_config", args.clone()).unwrap_err();
+        assert!(!e.starts_with("unknown tool"), "{args}: {e}");
+    }
+}
+
+#[test]
+fn arp_tools_reject_a_drums_instrument() {
+    let mut h = harness(&temp_dir("arpdrums"));
+    let id = call(&mut h, "add_instrument", json!({ "kind": "drums" })).unwrap()["id"].clone();
+    for (tool, args) in [
+        ("arp_enable", json!({ "id": id, "enabled": true })),
+        ("arp_config", json!({ "id": id, "gate": 0.5 })),
+    ] {
+        let e = call(&mut h, tool, args).unwrap_err();
+        assert!(e.contains("not a synth"), "{tool}: {e}");
+    }
+    assert_eq!(state_field(&mut h, &id, "arp_enabled"), Value::Null);
+}

@@ -186,6 +186,39 @@ fn audio_core_render_is_allocation_free() {
                 swing: 0.1,
             }),
         },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Latch(true),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Mode(nomad_core::arp::ArpMode::AsPlayed),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Octaves(3),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Division(0.5),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Gate(0.7),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Enabled(true),
+        },
+        Command::NoteOn {
+            note: 60,
+            velocity: 0.8,
+        },
+        Command::NoteOff { note: 60 },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Enabled(false),
+        },
         Command::DrumLoadPattern {
             id: DRUMS,
             steps: [[1, 0, 2, 0, 1, 0, 0, 0, 1, 0, 2, 0, 1, 0, 0, 0]; 6],

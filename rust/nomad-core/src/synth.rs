@@ -5,6 +5,7 @@
 //! in call order, which matches Python draining its queue before every block.
 //! The clock is not owned here (topology is M1-D): it is passed in.
 
+use crate::arp::{ArpSetting, Arpeggiator};
 use crate::clock::Clock;
 use crate::lfo::Lfo;
 use crate::modmatrix::{ModMatrix, NUM_SLOTS, Sources};
@@ -43,6 +44,7 @@ pub fn is_smoothed(id: usize) -> bool {
 
 pub struct Synth {
     pub sequencer: StepSequencer,
+    pub arp: Arpeggiator,
     vm: VoiceManager,
     matrix: ModMatrix,
     lfos: [Lfo; 2],
@@ -65,6 +67,7 @@ impl Synth {
         let sr = sample_rate;
         Synth {
             sequencer: StepSequencer::new(sr),
+            arp: Arpeggiator::new(sr),
             vm: VoiceManager::new(sr, max_voices),
             matrix: ModMatrix::new(),
             lfos: [Lfo::new(sr, 1), Lfo::new(sr, 2)],
@@ -86,7 +89,11 @@ impl Synth {
 
     /// A played key; while REC is armed it is also recorded.
     pub fn note_on(&mut self, note: i64, velocity: f64, clock: &Clock) {
-        self.vm.note_on(note, velocity);
+        if self.arp.enabled {
+            self.arp.key_down(note, (velocity * 127.0) as i64);
+        } else {
+            self.vm.note_on(note, velocity);
+        }
         if self.sequencer.rec {
             self.sequencer
                 .record(note, (velocity * 127.0) as i64, clock);
@@ -97,7 +104,11 @@ impl Synth {
     }
 
     pub fn note_off(&mut self, note: i64, clock: &Clock) {
-        self.vm.note_off(note);
+        if self.arp.enabled {
+            self.arp.key_up(note, &mut self.vm);
+        } else {
+            self.vm.note_off(note);
+        }
         if self.sequencer.rec {
             self.sequencer.record_off(clock);
         }
@@ -157,6 +168,46 @@ impl Synth {
         self.live = [false; 128];
         self.vm.panic();
         self.sequencer.release(&mut self.vm, &self.live);
+        self.arp.release(&mut self.vm);
+    }
+
+    /// Turning the arp on turns the sequencer off; keys already down move to the arp se apaga el secuenciador; las teclas ya apretadas pasan al arp
+    /// para no quedar sonando fijas. Apagándolo se suelta lo que el arp sonaba.
+    pub fn set_arp_enabled(&mut self, on: bool) {
+        if on == self.arp.enabled {
+            return;
+        }
+        if on {
+            self.sequencer.enabled = false;
+            self.sequencer.release(&mut self.vm, &self.live);
+            self.arp.enabled = true;
+            for n in (0..128).filter(|&n| self.live[n]) {
+                self.vm.note_off(n as i64);
+                self.arp.key_down(n as i64, 100);
+            }
+        } else {
+            self.arp.enabled = false;
+            self.arp.release(&mut self.vm);
+        }
+    }
+
+    /// Turning the sequencer on turns the arp off (and `set_arp_enabled` the reverse).
+    pub fn set_seq_enabled(&mut self, on: bool) {
+        if on {
+            self.set_arp_enabled(false);
+        }
+        self.sequencer.enabled = on;
+    }
+
+    pub fn apply_arp(&mut self, setting: ArpSetting) {
+        match setting {
+            ArpSetting::Enabled(on) => self.set_arp_enabled(on),
+            ArpSetting::Mode(m) => self.arp.mode = m,
+            ArpSetting::Octaves(n) => self.arp.set_octaves(n),
+            ArpSetting::Division(d) => self.arp.set_division(d),
+            ArpSetting::Gate(g) => self.arp.set_gate(g),
+            ArpSetting::Latch(on) => self.arp.set_latch_on(on, &mut self.vm),
+        }
     }
 
     /// Arm or disarm REC (the cursor restarts at step 1).
@@ -169,20 +220,24 @@ impl Synth {
         self.sequencer.rest(clock);
     }
 
-    /// Clock hook: fire the sequencer step due at `clock.pos`, if any.
+    /// Clock hook: fire the sequencer step (and the arp's) due at `clock.pos`, if any.
     pub fn poll_sequencer(&mut self, clock: &Clock, clock_id: u64) {
         self.sequencer
             .poll(clock, clock_id, &mut self.vm, &self.live);
+        self.arp.poll(clock, clock_id, &mut self.vm);
     }
 
     /// Frames until the next sequencer event (step or note-off).
     pub fn frames_to_event(&self, clock: &Clock) -> i64 {
-        self.sequencer.frames_to_event(clock)
+        self.sequencer
+            .frames_to_event(clock)
+            .min(self.arp.frames_to_event(clock))
     }
 
     /// Clock hook: `n` frames went by (gate countdown).
     pub fn advance_sequencer(&mut self, n: i64) {
         self.sequencer.advance(n, &mut self.vm, &self.live);
+        self.arp.advance(n, &mut self.vm);
     }
 
     /// Held keys (voice manager), as a 128-bit mask.

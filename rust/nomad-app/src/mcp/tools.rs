@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use nomad_core::arp::{ArpMode, ArpSetting};
 use nomad_core::engine::InstrumentId;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -203,6 +204,24 @@ pub fn descriptors() -> Vec<Value> {
             &["id"],
         ),
         tool(
+            "arp_enable",
+            "Turn a synth's arpeggiator on or off (the ARP button). Turning it on turns the sequencer off. While on, held keys are arpeggiated in time with the synth's clock (or its own tempo when stopped); get_state shows arp_enabled.",
+            json!({ "id": id, "enabled": { "type": "boolean" } }),
+            &["id", "enabled"],
+        ),
+        tool(
+            "arp_config",
+            "Synth arpeggiator settings; give at least one of mode, octaves, division, gate, latch.",
+            json!({
+                "id": id,
+                "mode": { "type": "string", "enum": ["up", "down", "updown", "random", "asplayed"] },
+                "octaves": { "type": "integer", "minimum": 1, "maximum": 4 },
+                "division": { "type": "number" }, "gate": { "type": "number" },
+                "latch": { "type": "boolean" },
+            }),
+            &["id"],
+        ),
+        tool(
             "drum_set_step",
             "Set a drum step level: 0 off, 1 normal, 2 accent.",
             json!({
@@ -337,6 +356,19 @@ pub fn call(
             Ok(json!({}))
         }
         "seq_set" => seq_set(app, args),
+        "arp_enable" => {
+            let id = synth_id(app, args)?;
+            let on = args
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or("missing or invalid \"enabled\": must be true or false")?;
+            app.model.send(Command::Arp {
+                id,
+                setting: ArpSetting::Enabled(on),
+            });
+            Ok(json!({}))
+        }
+        "arp_config" => arp_config(app, args),
         "drum_set_step" => {
             let id = drums_id(app, args)?;
             let track = arg_int(args, "track", 0, 5)?;
@@ -398,6 +430,7 @@ fn get_state(app: &NomadApp) -> Result<Value, String> {
                 "muted": m.muted(v.id), "level": v.shared.level.get(),
                 "step": v.shared.step.load(Relaxed),
                 "seq_enabled": (v.kind == Kind::Synth).then(|| v.shared.seq_enabled.load(Relaxed)),
+                "arp_enabled": (v.kind == Kind::Synth).then(|| v.shared.arp_enabled.load(Relaxed)),
             })
         })
         .collect();
@@ -622,6 +655,51 @@ fn seq_set(app: &mut NomadApp, args: &Value) -> Result<Value, String> {
     }
     if let Some(swing) = swing {
         app.model.send(Command::SeqSwing { id, swing });
+    }
+    Ok(json!({}))
+}
+
+fn arp_config(app: &mut NomadApp, args: &Value) -> Result<Value, String> {
+    let id = synth_id(app, args)?;
+    let present = |k: &str| args.get(k).filter(|v| !v.is_null());
+    let mode = match present("mode") {
+        None => None,
+        Some(v) => Some(match v.as_str() {
+            Some("up") => ArpMode::Up,
+            Some("down") => ArpMode::Down,
+            Some("updown") => ArpMode::UpDown,
+            Some("random") => ArpMode::Random,
+            Some("asplayed") => ArpMode::AsPlayed,
+            _ => return Err("invalid \"mode\": up, down, updown, random or asplayed".into()),
+        }),
+    };
+    let octaves = opt_int(args, "octaves", 1, 4)?;
+    let num = |k: &str| present(k).map(|_| arg_f64(args, k)).transpose();
+    let (division, gate) = (num("division")?, num("gate")?);
+    let latch = match present("latch") {
+        None => None,
+        Some(v) => Some(
+            v.as_bool()
+                .ok_or("invalid \"latch\": must be true or false")?,
+        ),
+    };
+    if mode.is_none()
+        && octaves.is_none()
+        && division.is_none()
+        && gate.is_none()
+        && latch.is_none()
+    {
+        return Err("give at least one of mode, octaves, division, gate, latch".into());
+    }
+    let settings = [
+        mode.map(ArpSetting::Mode),
+        octaves.map(ArpSetting::Octaves),
+        division.map(ArpSetting::Division),
+        gate.map(ArpSetting::Gate),
+        latch.map(ArpSetting::Latch),
+    ];
+    for setting in settings.into_iter().flatten() {
+        app.model.send(Command::Arp { id, setting });
     }
     Ok(json!({}))
 }

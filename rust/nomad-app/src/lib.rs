@@ -59,6 +59,7 @@ impl Args {
         }
     }
 }
+pub mod arp_view;
 pub mod bench;
 pub mod devices;
 pub mod drums_view;

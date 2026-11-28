@@ -323,7 +323,12 @@ impl AudioCore {
             }
             Command::SeqEnabled { id, enabled } => {
                 if let Some(s) = e.synth_mut(id) {
-                    s.sequencer.enabled = enabled;
+                    s.set_seq_enabled(enabled);
+                }
+            }
+            Command::Arp { id, setting } => {
+                if let Some(s) = e.synth_mut(id) {
+                    s.apply_arp(setting);
                 }
             }
             Command::SeqArm { id, on } => {

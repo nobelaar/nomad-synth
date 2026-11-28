@@ -1,5 +1,6 @@
 //! Messages to the audio thread and the objects it hands back for freeing.
 
+use nomad_core::arp::ArpSetting;
 use nomad_core::clock::STEPS;
 use nomad_core::engine::{Instance, InstrumentId};
 pub use nomad_core::sequencer::SeqPattern;
@@ -94,6 +95,11 @@ pub enum Command {
     SeqEnabled {
         id: InstrumentId,
         enabled: bool,
+    },
+    /// One arpeggiator setting on synth `id`.
+    Arp {
+        id: InstrumentId,
+        setting: ArpSetting,
     },
     SeqArm {
         id: InstrumentId,

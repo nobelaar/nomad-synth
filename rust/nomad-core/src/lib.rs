@@ -1,3 +1,4 @@
+pub mod arp;
 pub mod clock;
 pub mod drum_synth;
 pub mod drums;

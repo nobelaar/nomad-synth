@@ -43,7 +43,37 @@ fn texts() -> &'static HashMap<String, (String, String)> {
 }
 
 /// Texts of controls that only the Rust app has (not in `nomad/gui/help.py`).
-const EXTRA: [(&str, &str, &str); 4] = [
+const EXTRA: [(&str, &str, &str); 10] = [
+    (
+        "arp_toggle",
+        "ARP",
+        "Prende el arpegiador de este synth: las teclas que mantenés apretadas suenan de a una, en tempo. Prenderlo apaga el secuenciador. Si el transporte está parado, usa su propio tempo.",
+    ),
+    (
+        "arp_mode",
+        "Modo del arpegiador",
+        "UP sube, DOWN baja, U-D sube y baja sin repetir los extremos, RND sortea, ORD respeta el orden en que tocaste las teclas.",
+    ),
+    (
+        "arp_oct",
+        "Octavas",
+        "Cuántas octavas recorre el arpegio: 1 a 4. Las notas que pasan de 127 se descartan.",
+    ),
+    (
+        "arp_div",
+        "División del arpegio",
+        "Duración de cada nota del arpegio, en la misma escala que la división del secuenciador.",
+    ),
+    (
+        "arp_gate",
+        "Gate del arpegio",
+        "Qué parte de cada paso dura la nota, de 5% a 100%.",
+    ),
+    (
+        "arp_latch",
+        "LATCH",
+        "El arpegio sigue sonando aunque sueltes las teclas. Al tocar un acorde nuevo reemplaza al anterior. Apagarlo con las teclas sueltas lo detiene.",
+    ),
     (
         "seq_roll",
         "Ventana del secuenciador",

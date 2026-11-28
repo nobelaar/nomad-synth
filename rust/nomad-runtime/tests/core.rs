@@ -242,6 +242,46 @@ fn invalid_values_do_not_panic() {
         Command::DrumClear(SYNTH),
         Command::RemoveInstrument(99),
         Command::DropClosed,
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Enabled(true),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Gate(f64::NAN),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Division(f64::INFINITY),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Octaves(0),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Octaves(255),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Latch(true),
+        },
+        Command::Arp {
+            id: SYNTH,
+            setting: nomad_core::arp::ArpSetting::Mode(nomad_core::arp::ArpMode::Random),
+        },
+        Command::Arp {
+            id: DRUMS,
+            setting: nomad_core::arp::ArpSetting::Enabled(true),
+        },
+        Command::Arp {
+            id: 99,
+            setting: nomad_core::arp::ArpSetting::Enabled(true),
+        },
+        Command::NoteOn {
+            note: 60,
+            velocity: 0.8,
+        },
         Command::SeqEnabled {
             id: SYNTH,
             enabled: true,
