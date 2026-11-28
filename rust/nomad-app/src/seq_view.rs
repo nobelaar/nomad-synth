@@ -28,6 +28,13 @@ pub const DIVS: [(f64, &str); 5] = [
     (4.0, "1 bar"),
 ];
 
+/// Index in `DIVS` of the division nearest to `d`.
+pub(crate) fn div_index(d: f64) -> usize {
+    (0..DIVS.len())
+        .min_by(|&a, &b| (DIVS[a].0 - d).abs().total_cmp(&(DIVS[b].0 - d).abs()))
+        .unwrap_or(0)
+}
+
 /// `C#4` (Python's floored `%` and `//` for any n).
 pub fn note_name(n: i32) -> String {
     format!(
@@ -128,7 +135,7 @@ pub fn rest_enabled(rec: bool, playing: bool) -> bool {
     rec && !playing
 }
 
-fn flat(
+pub(crate) fn flat(
     ui: &mut egui::Ui,
     text: impl Into<String>,
     active: bool,
@@ -184,13 +191,7 @@ pub fn seq_view_ui(
         }
         ui.add_space(12.0);
         let labels = DIVS.map(|d| d.1);
-        let cur = (0..DIVS.len())
-            .min_by(|&a, &b| {
-                (DIVS[a].0 - snap.division)
-                    .abs()
-                    .total_cmp(&(DIVS[b].0 - snap.division).abs())
-            })
-            .unwrap_or(0);
+        let cur = div_index(snap.division);
         let r = ui.scope(|ui| selector(ui, &labels, cur));
         reg(r.response, "seq_div");
         if let Some(i) = r.inner {

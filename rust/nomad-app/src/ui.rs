@@ -15,6 +15,7 @@ use nomad_runtime::midi::map::MidiMap;
 use nomad_runtime::output::AudioOutput;
 use nomad_runtime::{AudioCore, MidiSender, Telemetry};
 
+use crate::arp_view::arp_view_ui;
 use crate::devices::{AudioOpener, OutputDevice, real_opener};
 use crate::drums_view::{DrumViewState, drums_view_ui};
 use crate::help::{HelpState, reg_rect};
@@ -257,6 +258,7 @@ impl NomadApp {
                                         rec,
                                         &mut self.seq_roll.open,
                                     );
+                                    arp_view_ui(ui, inst, &mut self.model);
                                     ui.separator();
                                     let st = self.synth_panels.entry(inst.id).or_default();
                                     synth_sections_ui(ui, st, inst, &mut self.model, now);
