@@ -1,6 +1,10 @@
 //! Arpeggiator: walks the held keys in step with the clock. Pure note-sequence
 //! functions first; the stateful `Arpeggiator` builds on them.
 
+use crate::clock::{Clock, FAR, StepGrid, StepTracker};
+use crate::rng::NumpyRng;
+use crate::sequencer::{NONE, NoteSink, snap_division};
+
 /// Most distinct keys the arpeggiator tracks; extra keys are ignored.
 pub const MAX_KEYS: usize = 16;
 /// Keys x 4 octaves.
@@ -78,4 +82,233 @@ pub fn pick(mode: ArpMode, len: usize, i: u64, rnd: u64) -> usize {
         }
         ArpMode::Random => rnd % l,
     }) as usize
+}
+
+/// One arpeggiator setting, as `Command::Arp` carries it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ArpSetting {
+    Enabled(bool),
+    Mode(ArpMode),
+    Octaves(u8),
+    Division(f64),
+    Gate(f64),
+    Latch(bool),
+}
+
+/// Plays the held keys one note per clock step. It never owns the clock: both the
+/// clock and the sink are passed on every call, like `StepSequencer`.
+pub struct Arpeggiator {
+    pub enabled: bool,
+    pub mode: ArpMode,
+    pub latch: bool,
+    octaves: u8,
+    gate: f64,
+    grid: StepGrid,
+    tracker: StepTracker,
+    /// Keys physically down.
+    down: u128,
+    /// Keys being arpeggiated (with latch, may include released ones).
+    set: u128,
+    /// Press order of the notes in `set`.
+    order: [u8; MAX_KEYS],
+    n_order: usize,
+    vel: [u8; 128],
+    idx: u64,
+    /// Note sounding now (`NONE` = none).
+    cur: u8,
+    /// Frames until `cur` is released (`FAR` when nothing sounds).
+    left: i64,
+    sr: f64,
+    rng: NumpyRng,
+}
+
+impl Arpeggiator {
+    pub fn new(sample_rate: f64) -> Arpeggiator {
+        Arpeggiator {
+            enabled: false,
+            mode: ArpMode::Up,
+            latch: false,
+            octaves: 1,
+            gate: 0.5,
+            grid: StepGrid::new(0.25, 1, 0.0),
+            tracker: StepTracker::new(),
+            down: 0,
+            set: 0,
+            order: [0; MAX_KEYS],
+            n_order: 0,
+            vel: [100; 128],
+            idx: 0,
+            cur: NONE,
+            left: FAR,
+            sr: sample_rate,
+            rng: NumpyRng::new(0xA4B),
+        }
+    }
+
+    pub fn octaves(&self) -> u8 {
+        self.octaves
+    }
+
+    pub fn set_octaves(&mut self, n: u8) {
+        self.octaves = n.clamp(1, 4);
+    }
+
+    pub fn gate(&self) -> f64 {
+        self.gate
+    }
+
+    /// Clamp to [0.05, 1.0]; non-finite -> 0.5 (as the sequencer).
+    pub fn set_gate(&mut self, v: f64) {
+        self.gate = if v.is_finite() { v.clamp(0.05, 1.0) } else { 0.5 };
+    }
+
+    pub fn division(&self) -> f64 {
+        self.grid.division
+    }
+
+    /// Snapped to the allowed divisions; non-finite is ignored.
+    pub fn set_division(&mut self, d: f64) {
+        if d.is_finite() {
+            self.grid.division = snap_division(d);
+        }
+    }
+
+    pub fn key_down(&mut self, note: i64, vel: i64) {
+        if !(0..128).contains(&note) {
+            return;
+        }
+        let n = note as usize;
+        let bit = 1u128 << n;
+        if self.latch && self.down == 0 {
+            // A new chord replaces the latched one.
+            self.set = 0;
+            self.n_order = 0;
+        }
+        if self.set & bit == 0 && self.n_order >= MAX_KEYS {
+            return;
+        }
+        self.vel[n] = vel.clamp(1, 127) as u8;
+        self.down |= bit;
+        if self.set & bit == 0 {
+            if self.set == 0 {
+                self.idx = 0;
+            }
+            self.set |= bit;
+            self.order[self.n_order] = n as u8;
+            self.n_order += 1;
+        }
+    }
+
+    pub fn key_up(&mut self, note: i64, sink: &mut impl NoteSink) {
+        if !(0..128).contains(&note) {
+            return;
+        }
+        let bit = 1u128 << note;
+        self.down &= !bit;
+        if !self.latch {
+            self.keep_only(self.down);
+            if self.set == 0 {
+                self.stop(sink);
+            }
+        }
+    }
+
+    /// Turning latch off collapses the set to the keys still physically down.
+    pub fn set_latch_on(&mut self, on: bool, sink: &mut impl NoteSink) {
+        self.latch = on;
+        if !on {
+            self.keep_only(self.down);
+            if self.set == 0 {
+                self.stop(sink);
+            }
+        }
+    }
+
+    fn keep_only(&mut self, mask: u128) {
+        self.set &= mask;
+        let mut w = 0;
+        for r in 0..self.n_order {
+            if mask >> self.order[r] & 1 == 1 {
+                self.order[w] = self.order[r];
+                w += 1;
+            }
+        }
+        self.n_order = w;
+    }
+
+    fn stop(&mut self, sink: &mut impl NoteSink) {
+        if self.cur != NONE {
+            sink.note_off(i64::from(self.cur));
+            self.cur = NONE;
+        }
+        self.left = FAR;
+    }
+
+    /// Silence the sounding note and forget every key (panic, disable, close).
+    pub fn release(&mut self, sink: &mut impl NoteSink) {
+        self.stop(sink);
+        self.down = 0;
+        self.set = 0;
+        self.n_order = 0;
+        self.idx = 0;
+    }
+
+    pub fn poll(&mut self, clock: &Clock, clock_id: u64, sink: &mut impl NoteSink) {
+        if !self.enabled {
+            self.release(sink);
+            return;
+        }
+        if !clock.running {
+            self.stop(sink);
+            return;
+        }
+        if self.tracker.poll(&self.grid, clock, clock_id).is_some() {
+            self.on_step(clock, sink);
+        }
+    }
+
+    fn on_step(&mut self, clock: &Clock, sink: &mut impl NoteSink) {
+        self.stop(sink);
+        let mut base = [0u8; MAX_KEYS];
+        let n = if self.mode == ArpMode::AsPlayed {
+            base[..self.n_order].copy_from_slice(&self.order[..self.n_order]);
+            self.n_order
+        } else {
+            let (mut m, mut bits) = (0, self.set);
+            while bits != 0 {
+                base[m] = bits.trailing_zeros() as u8;
+                bits &= bits - 1;
+                m += 1;
+            }
+            m
+        };
+        let mut notes = [0u8; EXPANDED_MAX];
+        let len = expand(&base[..n], self.mode, self.octaves, &mut notes);
+        if len == 0 {
+            return;
+        }
+        let note = notes[pick(self.mode, len, self.idx, self.rng.next_u64())];
+        self.idx += 1;
+        sink.note_on(i64::from(note), f64::from(self.vel[usize::from(note % 128)]) / 127.0);
+        self.cur = note;
+        let frames = self.gate * self.grid.step_beats(0) * 60.0 * self.sr / clock.bpm;
+        self.left = (frames as i64).max(1);
+    }
+
+    pub fn frames_to_event(&self, clock: &Clock) -> i64 {
+        if self.enabled && self.set != 0 {
+            self.left.min(self.tracker.frames_to_event(&self.grid, clock))
+        } else {
+            self.left
+        }
+    }
+
+    pub fn advance(&mut self, n: i64, sink: &mut impl NoteSink) {
+        if self.cur != NONE {
+            self.left -= n;
+            if self.left <= 0 {
+                self.stop(sink);
+            }
+        }
+    }
 }
