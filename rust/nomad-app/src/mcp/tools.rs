@@ -376,6 +376,7 @@ pub fn call(
             let level = arg_int(args, "level", 0, 2)?;
             app.model.send(Command::DrumSetStep {
                 id,
+                slot: 0,
                 track,
                 step,
                 level,
@@ -384,7 +385,7 @@ pub fn call(
         }
         "drum_clear" => {
             let id = drums_id(app, args)?;
-            app.model.send(Command::DrumClear(id));
+            app.model.send(Command::DrumClear { id, slot: 0 });
             Ok(json!({}))
         }
         _ => Err(format!("unknown tool: {name}")),

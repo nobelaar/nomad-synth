@@ -219,16 +219,46 @@ fn audio_core_render_is_allocation_free() {
             id: SYNTH,
             setting: nomad_core::arp::ArpSetting::Enabled(false),
         },
-        Command::DrumLoadPattern {
+        Command::DrumLoadSong {
             id: DRUMS,
-            steps: [[1, 0, 2, 0, 1, 0, 0, 0, 1, 0, 2, 0, 1, 0, 0, 0]; 6],
+            song: Box::default(),
         },
         Command::DrumSetStep {
             id: DRUMS,
+            slot: 1,
             track: 2,
-            step: 3,
+            step: 0,
             level: 2,
         },
+        Command::DrumShape {
+            id: DRUMS,
+            slot: 0,
+            length: 1,
+            track_len: [0; 6],
+            group: 3,
+        },
+        Command::DrumShape {
+            id: DRUMS,
+            slot: 1,
+            length: 1,
+            track_len: [0; 6],
+            group: 4,
+        },
+        Command::DrumCopy {
+            id: DRUMS,
+            from: 1,
+            to: 2,
+        },
+        Command::DrumChain {
+            id: DRUMS,
+            chain: nomad_core::drum_song::parse_chain("A B C").unwrap(),
+        },
+        Command::Start(DRUMS),
+        Command::DrumChainOn {
+            id: DRUMS,
+            on: true,
+        },
+        Command::DrumSelect { id: DRUMS, slot: 1 },
         Command::DrumTrigger {
             id: DRUMS,
             track: 5,
@@ -266,7 +296,7 @@ fn audio_core_render_is_allocation_free() {
             src: None,
         },
         Command::RemoveInstrument(new_id),
-        Command::DrumClear(DRUMS),
+        Command::DrumClear { id: DRUMS, slot: 0 },
         Command::SeqClear(SYNTH),
         Command::Panic,
         Command::DropClosed,
@@ -283,7 +313,12 @@ fn audio_core_render_is_allocation_free() {
         for c in batch {
             assert!(ctl.send(c));
         }
-        assert_no_alloc("render with commands", || core.render_stereo(&mut out, 2));
+        assert_no_alloc("render with commands", || {
+            // Long enough to cross drum steps and pattern boundaries.
+            for _ in 0..8 {
+                core.render_stereo(&mut out, 2);
+            }
+        });
     }
     assert_no_alloc("idle renders", || {
         for _ in 0..100 {

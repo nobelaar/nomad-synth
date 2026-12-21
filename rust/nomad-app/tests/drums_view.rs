@@ -149,7 +149,7 @@ fn click_and_shift_click_follow_python_rules() {
     let level = |h: &mut Harness<'static, S>, mods| {
         click_at(h, r.center(), mods);
         step(h);
-        snap(h).steps[1][2]
+        snap(h).song.patterns[0].steps[1][2]
     };
     assert_eq!(level(&mut h, Modifiers::NONE), 1);
     assert_eq!(level(&mut h, Modifiers::NONE), 0);
@@ -210,11 +210,23 @@ fn swing_and_clear() {
     wheel(&mut h, knob.center());
     step(&mut h);
     assert!(snap(&h).values[19] > 0.0);
-    assert!(snap(&h).steps.iter().flatten().any(|&x| x > 0));
+    assert!(
+        snap(&h).song.patterns[0]
+            .steps
+            .iter()
+            .flatten()
+            .any(|&x| x > 0)
+    );
     h.get_by_label("CLEAR").click();
     h.run_steps(2);
     step(&mut h);
-    assert!(snap(&h).steps.iter().flatten().all(|&x| x == 0));
+    assert!(
+        snap(&h).song.patterns[0]
+            .steps
+            .iter()
+            .flatten()
+            .all(|&x| x == 0)
+    );
 }
 
 #[test]

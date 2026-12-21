@@ -139,7 +139,7 @@ impl Ctx<'_> {
                 if s > 0 && s % 4 == 0 {
                     ui.add_space(4.0);
                 }
-                let level = self.snap.steps[t][s];
+                let level = self.snap.song.patterns[0].steps[t][s];
                 let (rect, r) = ui.allocate_exact_size(Vec2::new(22.0, 20.0), Sense::click());
                 let r = reg(r, "drum_steps");
                 let name = format!("{} {}", INSTRUMENTS[t], s + 1);
@@ -161,6 +161,7 @@ impl Ctx<'_> {
                     let accent = ui.input(|i| i.modifiers.shift);
                     self.send.push(Command::DrumSetStep {
                         id: self.inst.id,
+                        slot: 0,
                         track: t as u8,
                         step: s as u8,
                         level: toggled(level, accent),
@@ -251,7 +252,10 @@ pub fn drums_view_ui(
             c.knob(ui, SWING);
             ui.add_space(8.0);
             if ui.add(egui::Button::new("CLEAR").fill(TROUGH)).clicked() {
-                c.send.push(Command::DrumClear(inst.id));
+                c.send.push(Command::DrumClear {
+                    id: inst.id,
+                    slot: 0,
+                });
             }
         });
         reg_rect(ui.ctx(), top.response.rect, "drum_transport");

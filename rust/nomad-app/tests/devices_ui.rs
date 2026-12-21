@@ -79,6 +79,7 @@ fn device_menu_switch_keeps_patterns() {
     let drums = app.model.add_instrument(Kind::Drums).unwrap();
     app.model.send(Command::DrumSetStep {
         id: drums,
+        slot: 0,
         track: 2,
         step: 7,
         level: 2,
@@ -97,7 +98,7 @@ fn device_menu_switch_keeps_patterns() {
     let mut core = slot.borrow_mut().take().unwrap();
     let e = core.engine_mut();
     assert_eq!(e.instruments().len(), 3, "the added machine survived");
-    assert_eq!(e.drums_mut(drums).unwrap().steps[2][7], 2);
+    assert_eq!(e.drums_mut(drums).unwrap().song.patterns[0].steps[2][7], 2);
     assert_eq!(e.synth_mut(1).unwrap().values()[pid::FILT_CUTOFF], 1234.0);
 }
 
@@ -106,6 +107,7 @@ fn failed_switch_restores_previous_and_reports() {
     let (mut app, slot, opened) = app();
     app.model.send(Command::DrumSetStep {
         id: 2,
+        slot: 0,
         track: 0,
         step: 3,
         level: 1,
@@ -122,7 +124,10 @@ fn failed_switch_restores_previous_and_reports() {
     assert!(app.output.is_some());
     render(&slot);
     let mut core = slot.borrow_mut().take().unwrap();
-    assert_eq!(core.engine_mut().drums_mut(2).unwrap().steps[0][3], 1);
+    assert_eq!(
+        core.engine_mut().drums_mut(2).unwrap().song.patterns[0].steps[0][3],
+        1
+    );
 }
 
 #[test]

@@ -220,6 +220,7 @@ fn invalid_values_do_not_panic() {
         Command::SeqRest(SYNTH),
         Command::DrumSetStep {
             id: DRUMS,
+            slot: 9,
             track: 9,
             step: 99,
             level: 9,
@@ -239,7 +240,16 @@ fn invalid_values_do_not_panic() {
             param: 0,
             value: f64::NAN,
         },
-        Command::DrumClear(SYNTH),
+        Command::DrumClear { id: SYNTH, slot: 0 },
+        Command::DrumSelect {
+            id: DRUMS,
+            slot: 200,
+        },
+        Command::DrumCopy {
+            id: DRUMS,
+            from: 9,
+            to: 0,
+        },
         Command::RemoveInstrument(99),
         Command::DropClosed,
         Command::Arp {
@@ -336,7 +346,7 @@ fn garbage_returns_removed_instances_and_old_shots() {
     let n = ctl.reap_with(|g| match g {
         nomad_runtime::Garbage::Shot(s) => shot_len = s.len(),
         nomad_runtime::Garbage::Instance(_) => instances += 1,
-        nomad_runtime::Garbage::Pattern(_) => {}
+        nomad_runtime::Garbage::Pattern(_) | nomad_runtime::Garbage::Song(_) => {}
     });
     assert_eq!((n, instances), (2, 1));
     assert!(shot_len > 1000, "the old tom shot, intact");

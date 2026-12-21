@@ -51,10 +51,25 @@ fn pattern_mirror_follows_edit_commands() {
     });
     ctl.send(Command::DrumSetStep {
         id: DRUMS,
+        slot: 2,
         track: 2,
-        step: 5,
+        step: 25,
         level: 2,
     });
+    ctl.send(Command::DrumShape {
+        id: DRUMS,
+        slot: 2,
+        length: 32,
+        track_len: [0, 0, 12, 0, 0, 0],
+        group: 3,
+    });
+    ctl.send(Command::DrumChain {
+        id: DRUMS,
+        chain: nomad_core::drum_song::parse_chain("C*2 A").unwrap(),
+    });
+    ctl.send(Command::Start(DRUMS));
+    render(&mut core, 512);
+    ctl.send(Command::DrumSelect { id: DRUMS, slot: 1 });
     render(&mut core, 512);
     let mut s = SeqSnapshot::default();
     ms.seq_snapshot(&mut s);
@@ -64,7 +79,13 @@ fn pattern_mirror_follows_edit_commands() {
     );
     let mut d = DrumSnapshot::default();
     md.drum_snapshot(&mut d);
-    assert_eq!(d.steps[2][5], 2);
+    let c = d.song.patterns[2];
+    assert_eq!(
+        (c.steps[2][25], c.length, c.track_len[2], c.group),
+        (2, 32, 12, 3)
+    );
+    assert_eq!(nomad_core::drum_song::format_chain(&d.song.chain), "C*2 A");
+    assert_eq!((d.play_slot, d.queued), (0, Some(1)));
     assert_eq!(d.values[18], 110.0, "bpm value");
 }
 
@@ -165,6 +186,7 @@ fn add_and_remove_instance_lifecycle() {
     ctl.send(Command::AddInstrument(inst));
     ctl.send(Command::DrumSetStep {
         id,
+        slot: 0,
         track: 0,
         step: 7,
         level: 1,
@@ -172,7 +194,7 @@ fn add_and_remove_instance_lifecycle() {
     render(&mut core, 512);
     let mut d = DrumSnapshot::default();
     m.drum_snapshot(&mut d);
-    assert_eq!(d.steps[0][7], 1);
+    assert_eq!(d.song.patterns[0].steps[0][7], 1);
     ctl.send(Command::RemoveInstrument(id));
     render(&mut core, 512);
     assert!(m.closing.load(Relaxed));
@@ -181,7 +203,7 @@ fn add_and_remove_instance_lifecycle() {
     ctl.reap();
     // The UI still holds its Arc: reading the dropped instance is safe.
     m.drum_snapshot(&mut d);
-    assert_eq!(d.steps[0][7], 1);
+    assert_eq!(d.song.patterns[0].steps[0][7], 1);
 }
 
 #[test]

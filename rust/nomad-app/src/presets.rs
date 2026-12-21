@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use nomad_core::clock::STEPS;
+use nomad_core::drum_song::DrumSong;
 use nomad_core::drum_synth::render_one_shot;
 use nomad_core::engine::Kind;
 use nomad_core::mirror::{DrumSnapshot, SeqSnapshot};
@@ -141,7 +142,12 @@ pub fn capture(inst: &InstrumentView, name: &str) -> Value {
                     params.insert(s.name.into(), json!(v));
                 }
             }
-            json!({ "steps": d.steps })
+            let steps: Vec<&[u8]> = d.song.patterns[0]
+                .steps
+                .iter()
+                .map(|r| &r[..STEPS])
+                .collect();
+            json!({ "steps": steps })
         }
     };
     json!({
@@ -218,9 +224,14 @@ pub fn apply_commands(
                 }
             }
             let rows = seq["steps"].as_array().expect("checked");
-            out.push(Command::DrumLoadPattern {
+            let mut song = DrumSong::default();
+            for (row, src) in song.patterns[0].steps.iter_mut().zip(rows) {
+                let src: [u8; STEPS] = u8_row(src);
+                row[..STEPS].copy_from_slice(&src);
+            }
+            out.push(Command::DrumLoadSong {
                 id,
-                steps: std::array::from_fn(|t| u8_row(&rows[t])),
+                song: Box::new(song),
             });
             for t in 0..TRACKS {
                 out.push(Command::DrumSetBank {

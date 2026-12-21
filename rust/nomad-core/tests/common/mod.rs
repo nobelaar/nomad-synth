@@ -280,9 +280,9 @@ pub fn run_engine_ops(
             }
             "hats" => {
                 let d = e.drums_mut(id(1)).unwrap();
-                d.clear_pattern();
+                d.clear_pattern(0);
                 for s in 0..16 {
-                    d.set_step(4, s, 1);
+                    d.set_step(0, 4, s, 1);
                 }
             }
             "length" => {

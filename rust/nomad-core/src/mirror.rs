@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64};
 
 use crate::clock::STEPS;
+use crate::drum_song::{CHAIN_MAX, DRUM_STEPS, DrumSong, PATTERNS};
 use crate::engine::{InstrumentId, Kind};
 use crate::params::pid;
 use crate::sequencer::EXTRA;
@@ -16,6 +17,9 @@ use crate::sequencer::EXTRA;
 const TRACKS: usize = 6;
 /// Voice slots in the mirror (the polyphony maximum).
 pub const VOICE_SLOTS: usize = 8;
+
+/// `queued_slot` when nothing waits.
+pub const NO_SLOT: u8 = u8::MAX;
 
 /// What one voice played in the last block; `amp == 0` = silent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -92,7 +96,17 @@ pub struct InstrumentShared {
     pub voice_state: [[AtomicF64; 4]; VOICE_SLOTS],
     // Drums
     pub values: [AtomicF64; 20],
-    pub steps: [[AtomicU8; STEPS]; TRACKS],
+    pub drum_steps: [[[AtomicU8; DRUM_STEPS]; TRACKS]; PATTERNS],
+    pub drum_length: [AtomicU8; PATTERNS],
+    pub drum_track_len: [[AtomicU8; TRACKS]; PATTERNS],
+    pub drum_group: [AtomicU8; PATTERNS],
+    /// Slot and repeats of each chain entry.
+    pub chain: [[AtomicU8; 2]; CHAIN_MAX],
+    pub chain_len: AtomicU8,
+    pub chain_on: AtomicBool,
+    pub play_slot: AtomicU8,
+    /// Slot waiting to enter, `NO_SLOT` if none.
+    pub queued_slot: AtomicU8,
     pub playing: AtomicBool,
 }
 
@@ -127,7 +141,9 @@ pub struct ArpSnapshot {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrumSnapshot {
     pub values: [f64; 20],
-    pub steps: [[u8; STEPS]; TRACKS],
+    pub song: DrumSong,
+    pub play_slot: u8,
+    pub queued: Option<u8>,
     pub playing: bool,
 }
 
@@ -169,7 +185,15 @@ impl InstrumentShared {
             voices: AtomicU8::new(0),
             voice_state: std::array::from_fn(|_| f64s()),
             values: f64s(),
-            steps: std::array::from_fn(|_| u8s()),
+            drum_steps: std::array::from_fn(|_| std::array::from_fn(|_| u8s())),
+            drum_length: std::array::from_fn(|_| AtomicU8::new(16)),
+            drum_track_len: std::array::from_fn(|_| u8s()),
+            drum_group: std::array::from_fn(|_| AtomicU8::new(4)),
+            chain: std::array::from_fn(|_| u8s()),
+            chain_len: AtomicU8::new(0),
+            chain_on: AtomicBool::new(false),
+            play_slot: AtomicU8::new(0),
+            queued_slot: AtomicU8::new(NO_SLOT),
             playing: AtomicBool::new(false),
         }
     }
@@ -224,11 +248,27 @@ impl InstrumentShared {
         for (o, v) in out.values.iter_mut().zip(&self.values) {
             *o = v.get();
         }
-        for (o, s) in out.steps.iter_mut().zip(&self.steps) {
-            for (x, a) in o.iter_mut().zip(s) {
+        for (s, p) in out.song.patterns.iter_mut().enumerate() {
+            for (row, src) in p.steps.iter_mut().zip(&self.drum_steps[s]) {
+                for (x, a) in row.iter_mut().zip(src) {
+                    *x = a.load(Relaxed);
+                }
+            }
+            p.length = self.drum_length[s].load(Relaxed);
+            for (x, a) in p.track_len.iter_mut().zip(&self.drum_track_len[s]) {
                 *x = a.load(Relaxed);
             }
+            p.group = self.drum_group[s].load(Relaxed);
         }
+        for (e, [slot, reps]) in out.song.chain.entries.iter_mut().zip(&self.chain) {
+            e.slot = slot.load(Relaxed);
+            e.reps = reps.load(Relaxed);
+        }
+        out.song.chain.len = self.chain_len.load(Relaxed);
+        out.song.chain_on = self.chain_on.load(Relaxed);
+        out.play_slot = self.play_slot.load(Relaxed);
+        let queued = self.queued_slot.load(Relaxed);
+        out.queued = (queued != NO_SLOT).then_some(queued);
         out.playing = self.playing.load(Relaxed);
     }
 }
