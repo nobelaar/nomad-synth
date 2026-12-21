@@ -48,6 +48,12 @@ pub fn wheel_notches(ui: &egui::Ui) -> i32 {
     })
 }
 
+/// Keeps the wheel from also scrolling the panel while the pointer is on a parameter.
+/// Call it every frame: egui smooths one notch over several.
+pub fn claim_wheel(ui: &egui::Ui) {
+    ui.input_mut(|i| i.smooth_scroll_delta = Vec2::ZERO);
+}
+
 /// Label and value colors: green while armed for MIDI learn (`Knob.highlight`),
 /// the label also green on hover.
 pub fn knob_colors(hovered: bool, highlight: bool) -> (egui::Color32, egui::Color32) {
@@ -73,6 +79,9 @@ pub fn knob_hl(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, enabled, &name));
     let hovered = response.hovered();
     let (mut changed, mut reset, mut context) = (false, false, false);
+    if hovered {
+        claim_wheel(ui);
+    }
     if !locked {
         let fine = ui.input(|i| i.modifiers.shift);
         // Every pixel since the press counts (Tk's B1-Motion), not only those past

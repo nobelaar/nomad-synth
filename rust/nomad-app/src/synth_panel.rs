@@ -18,7 +18,7 @@ use crate::synth_layout::{
     widget_kind,
 };
 use crate::theme::{GREEN, TROUGH, sym};
-use crate::widgets::knob::knob_hl;
+use crate::widgets::knob::{claim_wheel, knob_hl, wheel_notches};
 use crate::widgets::knob_model::KnobModel;
 use crate::widgets::selector::selector_with_context;
 
@@ -141,7 +141,16 @@ impl Ctx<'_> {
                         egui::StrokeKind::Outside,
                     );
                 }
-                if r.double_clicked() {
+                let mut wheel = 0;
+                if r.hovered() {
+                    claim_wheel(ui);
+                    wheel = wheel_notches(ui);
+                }
+                if wheel != 0 {
+                    let mut m = KnobModel::new(spec, v);
+                    m.set_from_wheel(wheel, ui.input(|i| i.modifiers.shift));
+                    self.set(p, m.value());
+                } else if r.double_clicked() {
                     self.set(p, spec.default);
                 } else if r.changed() {
                     self.set(p, x);

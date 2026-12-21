@@ -246,3 +246,35 @@ fn default_font_has_the_design_symbols() {
         .collect();
     assert!(missing.is_empty(), "missing glyphs: {missing:?}");
 }
+
+#[test]
+fn wheel_over_a_knob_does_not_scroll_the_panel() {
+    let spec = &nomad_core::params::SYNTH_PARAMS[0];
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(200.0, 200.0))
+        .build_ui_state(
+            move |ui, s: &mut Rect| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let mut m = nomad_app::widgets::knob_model::KnobModel::new(spec, spec.default);
+                    *s = nomad_app::widgets::knob::knob(ui, &mut m, "k", false)
+                        .response
+                        .rect;
+                    ui.add_space(1000.0);
+                });
+            },
+            Rect::NOTHING,
+        );
+    h.run_steps(2);
+    let c = h.state().center();
+    h.event(Event::PointerMoved(c));
+    h.step();
+    h.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, -1.0),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(20);
+    assert_eq!(h.state().center(), c, "panel scrolled");
+}

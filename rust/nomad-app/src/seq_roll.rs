@@ -11,6 +11,7 @@ use nomad_runtime::mirror::SeqSnapshot;
 use crate::model::{AppModel, InstrumentView};
 use crate::seq_view::{ACCENT_VEL, NORMAL_VEL, note_name, playhead};
 use crate::theme::{ACCENT, BG, GREEN, GREY, PLAYHEAD, TROUGH};
+use crate::widgets::knob::claim_wheel;
 
 /// Pitch rows shown (two octaves).
 pub const ROWS: u8 = 24;
@@ -145,6 +146,9 @@ pub fn seq_roll_window(
                 let r = ui
                     .add(egui::Slider::new(&mut swing, 0.0..=0.6).show_value(false))
                     .labelled_by(label.id);
+                if r.hovered() {
+                    claim_wheel(ui);
+                }
                 if r.changed() {
                     send.push(Command::SeqSwing { id, swing });
                 }
