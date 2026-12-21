@@ -247,3 +247,17 @@ fn octave_buttons_shift_range() {
     pump(&mut h);
     assert_eq!(h.state().roll.shift, -1);
 }
+
+#[test]
+fn window_shows_every_note_when_span_fits() {
+    // C2 (36) and A4 (69): 33 semitones apart does not fit, but 40 and 62 do.
+    let mut s = with_step(0, 40, &[]);
+    s.on[1] = 1;
+    s.note[1] = 62;
+    let b = auto_base(&s);
+    assert!(
+        b <= 40 && 62 < b + ROWS,
+        "window {b}..{} hides a note",
+        b + ROWS
+    );
+}
