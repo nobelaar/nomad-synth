@@ -14,7 +14,8 @@ use crate::learn::LearnAction;
 use crate::model::{AppModel, InstrumentView};
 use crate::param_sync::SynthParams;
 use crate::synth_layout::{
-    SECTIONS, Section, WidgetKind, selector_labels, selector_offset, short_label, widget_kind,
+    SECTIONS, Section, WidgetKind, is_slider, selector_labels, selector_offset, short_label,
+    widget_kind,
 };
 use crate::theme::{GREEN, TROUGH, sym};
 use crate::widgets::knob::knob_hl;
@@ -117,6 +118,38 @@ impl Ctx<'_> {
                     self.open_context(ui, p);
                 }
             }
+            WidgetKind::Knob if is_slider(p) => {
+                let spec = &SYNTH_PARAMS[p];
+                let mut x = v;
+                let r = ui
+                    .horizontal(|ui| {
+                        let label = ui.label(short_label(p));
+                        ui.add(
+                            egui::Slider::new(&mut x, spec.lo..=spec.hi)
+                                .suffix(format!(" {}", spec.unit))
+                                .integer(),
+                        )
+                        .labelled_by(label.id)
+                    })
+                    .inner;
+                reg_rect(ui.ctx(), r.interact_rect, spec.name);
+                if self.state.armed == Some(p) {
+                    ui.painter().rect_stroke(
+                        r.rect,
+                        2.0,
+                        Stroke::new(2.0, GREEN),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                if r.double_clicked() {
+                    self.set(p, spec.default);
+                } else if r.changed() {
+                    self.set(p, x);
+                }
+                if r.secondary_clicked() {
+                    self.open_context(ui, p);
+                }
+            }
             WidgetKind::Knob => {
                 let mut m = KnobModel::new(&SYNTH_PARAMS[p], v);
                 let armed = self.state.armed == Some(p);
@@ -151,11 +184,14 @@ impl Ctx<'_> {
                     {
                         self.control(ui, p);
                     }
+                    for &p in s.params.iter().filter(|&&p| is_slider(p)) {
+                        self.control(ui, p);
+                    }
                     ui.horizontal(|ui| {
                         for &p in s
                             .params
                             .iter()
-                            .filter(|&&p| widget_kind(p) == WidgetKind::Knob)
+                            .filter(|&&p| widget_kind(p) == WidgetKind::Knob && !is_slider(p))
                         {
                             self.control(ui, p);
                         }
