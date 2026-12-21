@@ -59,9 +59,9 @@ fn pattern_mirror_follows_edit_commands() {
     ctl.send(Command::DrumShape {
         id: DRUMS,
         slot: 2,
-        length: 32,
-        track_len: [0, 0, 12, 0, 0, 0],
-        group: 3,
+        length: Some(32),
+        track_len: Some([0, 0, 12, 0, 0, 0]),
+        group: Some(3),
     });
     ctl.send(Command::DrumChain {
         id: DRUMS,

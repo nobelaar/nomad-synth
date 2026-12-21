@@ -127,13 +127,14 @@ pub enum Command {
         from: u8,
         to: u8,
     },
-    /// A pattern's length, per-track loops (0 = the pattern's) and grouping.
+    /// A pattern's length, per-track loops (0 = the pattern's) and grouping;
+    /// `None` leaves that one as it is.
     DrumShape {
         id: InstrumentId,
         slot: u8,
-        length: u8,
-        track_len: [u8; 6],
-        group: u8,
+        length: Option<u8>,
+        track_len: Option<[u8; 6]>,
+        group: Option<u8>,
     },
     DrumChain {
         id: InstrumentId,

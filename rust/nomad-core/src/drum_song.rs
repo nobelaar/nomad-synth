@@ -136,24 +136,47 @@ pub fn format_chain(chain: &Chain) -> String {
     words.join(" ")
 }
 
-/// Step `k`, counted from the chain's start -> (slot, step inside the pattern).
-/// `None` for an empty chain.
-pub fn locate(chain: &Chain, patterns: &[Pattern; PATTERNS], k: i64) -> Option<(u8, usize)> {
-    let span = |e: &ChainEntry| {
-        let len = i64::from(patterns[usize::from(e.slot) % PATTERNS].length.max(1));
-        (len, len * i64::from(e.reps))
-    };
-    let total: i64 = chain.entries().iter().map(|e| span(e).1).sum();
+/// Where step `k`, counted from the chain's start, falls: (entry, repeat, step
+/// inside the pattern). `None` for an empty chain.
+pub fn place(chain: &Chain, patterns: &[Pattern; PATTERNS], k: i64) -> Option<(usize, i64, usize)> {
+    let total: i64 = chain.entries().iter().map(|e| span(patterns, e).1).sum();
     if total == 0 {
         return None;
     }
     let mut r = k.rem_euclid(total);
-    for e in chain.entries() {
-        let (len, all) = span(e);
+    for (i, e) in chain.entries().iter().enumerate() {
+        let (len, all) = span(patterns, e);
         if r < all {
-            return Some((e.slot % PATTERNS as u8, (r % len) as usize));
+            return Some((i, r / len, (r % len) as usize));
         }
         r -= all;
     }
     None
+}
+
+/// The step of `place`'s position in a chain that may have changed since: a missing
+/// entry or repeat falls on the last one, a step past a shorter pattern wraps.
+pub fn step_of(
+    chain: &Chain,
+    patterns: &[Pattern; PATTERNS],
+    (entry, rep, local): (usize, i64, usize),
+) -> Option<i64> {
+    let entries = chain.entries();
+    let i = entry.min(entries.len().checked_sub(1)?);
+    let before: i64 = entries[..i].iter().map(|e| span(patterns, e).1).sum();
+    let (len, _) = span(patterns, &entries[i]);
+    let rep = rep.min(i64::from(entries[i].reps) - 1).max(0);
+    Some(before + rep * len + local as i64 % len)
+}
+
+/// (steps of the entry's pattern, steps of all its repeats).
+fn span(patterns: &[Pattern; PATTERNS], e: &ChainEntry) -> (i64, i64) {
+    let len = i64::from(patterns[usize::from(e.slot) % PATTERNS].length.max(1));
+    (len, len * i64::from(e.reps))
+}
+
+/// Step `k`, counted from the chain's start -> (slot, step inside the pattern).
+/// `None` for an empty chain.
+pub fn locate(chain: &Chain, patterns: &[Pattern; PATTERNS], k: i64) -> Option<(u8, usize)> {
+    place(chain, patterns, k).map(|(i, _, local)| (chain.entries[i].slot % PATTERNS as u8, local))
 }

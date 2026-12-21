@@ -233,16 +233,16 @@ fn audio_core_render_is_allocation_free() {
         Command::DrumShape {
             id: DRUMS,
             slot: 0,
-            length: 1,
-            track_len: [0; 6],
-            group: 3,
+            length: Some(1),
+            track_len: Some([0; 6]),
+            group: Some(3),
         },
         Command::DrumShape {
             id: DRUMS,
             slot: 1,
-            length: 1,
-            track_len: [0; 6],
-            group: 4,
+            length: Some(1),
+            track_len: Some([0; 6]),
+            group: Some(4),
         },
         Command::DrumCopy {
             id: DRUMS,

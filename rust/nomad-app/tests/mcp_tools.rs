@@ -704,6 +704,23 @@ fn drum_chain_tool_validates() {
 }
 
 #[test]
+fn drum_pattern_calls_in_one_frame_do_not_undo_each_other() {
+    let mut h = harness(&temp_dir("shape"));
+    let id = id_of(&mut h, "drums");
+    let app = &mut h.state_mut().app;
+    for args in [json!({ "length": 12 }), json!({ "group": 3 })] {
+        let mut args = args;
+        args["id"] = json!(id);
+        args["pattern"] = json!("A");
+        tools::call(app, &mut Vec::new(), "drum_pattern", &args).unwrap();
+    }
+    step(&mut h);
+    let j = call(&mut h, "get_instrument", json!({ "id": id })).unwrap();
+    assert_eq!(j["seq"]["patterns"][0]["length"], 12);
+    assert_eq!(j["seq"]["patterns"][0]["group"], 3);
+}
+
+#[test]
 fn seq_and_drum_tools_reject_the_wrong_kind() {
     let mut h = harness(&temp_dir("kinds"));
     let (s, d) = (id_of(&mut h, "synth"), id_of(&mut h, "drums"));

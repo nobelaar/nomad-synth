@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 use nomad_core::arp::{ArpMode, ArpSetting};
 use nomad_core::drum_song::{parse_chain, slot_index};
 use nomad_core::engine::InstrumentId;
-use nomad_core::mirror::DrumSnapshot;
 use std::sync::atomic::Ordering::Relaxed;
 
 use nomad_core::engine::Kind;
@@ -461,15 +460,12 @@ fn drum_pattern(app: &mut NomadApp, args: &Value) -> Result<Value, String> {
             Some(out)
         }
     };
-    let mut now = DrumSnapshot::default();
-    arg_id(app, args)?.shared.drum_snapshot(&mut now);
-    let p = now.song.patterns[usize::from(slot)];
     app.model.send(Command::DrumShape {
         id,
         slot,
-        length: length.unwrap_or(p.length),
-        track_len: tracks.unwrap_or(p.track_len),
-        group: group.unwrap_or(p.group),
+        length,
+        track_len: tracks,
+        group,
     });
     Ok(json!({}))
 }

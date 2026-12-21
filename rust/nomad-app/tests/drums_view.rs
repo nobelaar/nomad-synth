@@ -274,9 +274,9 @@ fn shape(h: &mut Harness<'static, S>, length: u8) {
     h.state_mut().model.send(Command::DrumShape {
         id: DRUMS,
         slot: 0,
-        length,
-        track_len: [0; 6],
-        group: 4,
+        length: Some(length),
+        track_len: None,
+        group: None,
     });
     step(h);
 }
@@ -304,6 +304,8 @@ fn shift_click_only_edits() {
 
 fn type_chain(h: &mut Harness<'static, S>, text: &str) {
     h.get_by_role(egui::accesskit::Role::TextInput).click();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, egui::Key::A);
     h.run_steps(2);
     h.event(Event::Text(text.into()));
     h.run_steps(2);
@@ -358,4 +360,28 @@ fn panel_fits_1366() {
         let right = h.get_by_label(l).rect().max.x;
         assert!(right <= 1096.0, "{l} ends at {right}");
     }
+}
+
+#[test]
+fn shrinking_the_pattern_keeps_track_lengths() {
+    let mut h = harness();
+    h.state_mut().model.send(Command::DrumShape {
+        id: DRUMS,
+        slot: 0,
+        length: Some(16),
+        track_len: Some([12, 0, 0, 0, 0, 0]),
+        group: None,
+    });
+    step(&mut h);
+    shape(&mut h, 8);
+    step(&mut h);
+    assert_eq!(snap(&h).song.patterns[0].track_len[0], 12);
+}
+
+#[test]
+fn bad_chain_text_stays_for_fixing() {
+    let mut h = harness();
+    type_chain(&mut h, "A B I");
+    let shown = h.get_by_role(egui::accesskit::Role::TextInput).value();
+    assert_eq!(shown.as_deref(), Some("A B I"));
 }

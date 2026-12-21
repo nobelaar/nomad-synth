@@ -294,3 +294,36 @@ fn no_double_hits_across_a_switch() {
     plain.set_step(0, 0, 16, 1);
     assert_eq!(got, to_step(&mut plain, &mut c2, 20));
 }
+
+fn chained(text: &str) -> (DrumMachine, Clock) {
+    let (mut dm, clock) = rig();
+    dm.set_step(0, 0, 0, 1);
+    dm.set_chain(parse_chain(text).unwrap());
+    dm.set_chain_on(true);
+    (dm, clock)
+}
+
+#[test]
+fn shortening_a_chained_pattern_keeps_the_place() {
+    let (mut dm, mut clock) = chained("A*3 B");
+    to_step(&mut dm, &mut clock, 20); // A, second time, step 4
+    dm.set_shape(0, 12, [0; 6], 4);
+    to_step(&mut dm, &mut clock, 21);
+    assert_eq!(at(&dm, &clock), (0, 5));
+    to_step(&mut dm, &mut clock, 28); // rest of that 12, then the third A
+    assert_eq!(at(&dm, &clock), (0, 0));
+    to_step(&mut dm, &mut clock, 40);
+    assert_eq!(at(&dm, &clock), (1, 0));
+}
+
+#[test]
+fn editing_another_pattern_or_the_chain_keeps_the_place() {
+    let (mut dm, mut clock) = chained("A B*4");
+    to_step(&mut dm, &mut clock, 36); // B, second time, step 4
+    dm.set_shape(0, 32, [0; 6], 4);
+    to_step(&mut dm, &mut clock, 37);
+    assert_eq!(at(&dm, &clock), (1, 5));
+    dm.set_chain(parse_chain("A*2 B*4").unwrap());
+    to_step(&mut dm, &mut clock, 38);
+    assert_eq!(at(&dm, &clock), (1, 6));
+}
