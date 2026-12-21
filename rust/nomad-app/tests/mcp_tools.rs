@@ -632,7 +632,7 @@ fn drum_tools_edit_and_trigger() {
         call(
             &mut h,
             "drum_set_step",
-            json!({ "id": id, "track": 0, "step": 16, "level": 1 })
+            json!({ "id": id, "track": 0, "step": 32, "level": 1 })
         )
         .is_err()
     );
@@ -647,6 +647,63 @@ fn drum_tools_edit_and_trigger() {
 }
 
 #[test]
+fn drum_chain_tool_validates() {
+    let mut h = harness(&temp_dir("chain"));
+    let id = id_of(&mut h, "drums");
+    let seq = |h: &mut _| call(h, "get_instrument", json!({ "id": id })).unwrap()["seq"].clone();
+    call(
+        &mut h,
+        "drum_set_step",
+        json!({ "id": id, "pattern": "B", "track": 0, "step": 20, "level": 1 }),
+    )
+    .unwrap();
+    call(
+        &mut h,
+        "drum_pattern",
+        json!({ "id": id, "pattern": "B", "length": 24, "track_lengths": [0, 0, 0, 0, 12, 0] }),
+    )
+    .unwrap();
+    call(
+        &mut h,
+        "drum_pattern",
+        json!({ "id": id, "pattern": "B", "group": 3 }),
+    )
+    .unwrap();
+    call(
+        &mut h,
+        "drum_chain",
+        json!({ "id": id, "chain": "A*2 B", "on": true }),
+    )
+    .unwrap();
+    let j = seq(&mut h);
+    let b = &j["patterns"][1];
+    assert_eq!(b["steps"][0][20], 1);
+    assert_eq!(
+        (&b["length"], &b["group"], &b["tracks"][4]),
+        (&json!(24), &json!(3), &json!(12))
+    );
+    assert_eq!(
+        (&j["chain"], &j["chain_on"]),
+        (&json!("A*2 B"), &json!(true))
+    );
+    let bad = call(
+        &mut h,
+        "drum_chain",
+        json!({ "id": id, "chain": "A*0", "on": false }),
+    );
+    assert!(bad.unwrap_err().contains("A*0"));
+    let j = seq(&mut h);
+    assert_eq!(
+        (&j["chain"], &j["chain_on"]),
+        (&json!("A*2 B"), &json!(true))
+    );
+    assert!(call(&mut h, "drum_select", json!({ "id": id, "pattern": "I" })).is_err());
+    call(&mut h, "drum_select", json!({ "id": id, "pattern": "B" })).unwrap();
+    call(&mut h, "drum_clear", json!({ "id": id, "pattern": "B" })).unwrap();
+    assert_eq!(seq(&mut h)["patterns"][1]["steps"][0][20], 0);
+}
+
+#[test]
 fn seq_and_drum_tools_reject_the_wrong_kind() {
     let mut h = harness(&temp_dir("kinds"));
     let (s, d) = (id_of(&mut h, "synth"), id_of(&mut h, "drums"));
@@ -656,6 +713,9 @@ fn seq_and_drum_tools_reject_the_wrong_kind() {
             json!({ "track": 0, "step": 0, "level": 1 }),
         ),
         ("drum_clear", json!({})),
+        ("drum_pattern", json!({ "pattern": "A", "length": 8 })),
+        ("drum_chain", json!({ "on": true })),
+        ("drum_select", json!({ "pattern": "B" })),
         ("drum_trigger", json!({ "track": 0 })),
     ] {
         let mut a = a;
