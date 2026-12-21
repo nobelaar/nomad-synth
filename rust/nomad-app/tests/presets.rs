@@ -385,9 +385,9 @@ fn drum_song_survives_save_and_load() {
         Command::DrumShape {
             id: DRUMS,
             slot: 2,
-            length: 12,
-            track_len: [0, 0, 0, 0, 6, 0],
-            group: 3,
+            length: Some(12),
+            track_len: Some([0, 0, 0, 0, 6, 0]),
+            group: Some(3),
         },
         Command::DrumChain {
             id: DRUMS,

@@ -383,7 +383,7 @@ impl AudioCore {
                 group,
             } => {
                 if let Some(d) = e.drums_mut(id) {
-                    d.set_shape(usize::from(slot), length, track_len, group);
+                    d.edit_shape(usize::from(slot), length, track_len, group);
                 }
             }
             Command::DrumChain { id, chain } => {

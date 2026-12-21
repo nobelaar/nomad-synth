@@ -22,7 +22,8 @@ pub(crate) struct SongBar {
     follow: bool,
     pub(crate) page: u8,
     chain_text: String,
-    chain_error: Option<String>,
+    /// Why the typed chain was rejected, and the chain that stayed.
+    chain_error: Option<(String, String)>,
 }
 
 impl Default for SongBar {
@@ -60,7 +61,8 @@ impl Ctx<'_> {
         }
     }
 
-    fn shape(&mut self, length: u8, track_len: [u8; 6], group: u8) {
+    /// Send only what the person changed: the rest of the snapshot may be a frame old.
+    fn shape(&mut self, length: Option<u8>, track_len: Option<[u8; 6]>, group: Option<u8>) {
         self.send.push(Command::DrumShape {
             id: self.inst.id,
             slot: self.state.bar.edit,
@@ -73,10 +75,12 @@ impl Ctx<'_> {
     /// A track's own loop length; `=` follows the pattern.
     pub(crate) fn track_length(&mut self, ui: &mut egui::Ui, t: usize) {
         let p = self.edited();
-        let mut n = p.track_len[t];
+        let mut n = p.track_len[t].min(p.length);
         let r = ui.add(
             DragValue::new(&mut n)
                 .range(0..=p.length)
+                // A loop longer than the pattern is kept for when it grows again.
+                .clamp_existing_to_range(false)
                 .custom_formatter(|n, _| match n as u8 {
                     0 => "=".into(),
                     n => n.to_string(),
@@ -90,7 +94,7 @@ impl Ctx<'_> {
         if reg(r, "drum_track_length").changed() {
             let mut lens = p.track_len;
             lens[t] = n;
-            self.shape(p.length, lens, p.group);
+            self.shape(None, Some(lens), None);
         }
     }
 
@@ -142,11 +146,11 @@ impl Ctx<'_> {
             claim_wheel(ui);
         }
         if reg(r, "drum_length").changed() {
-            self.shape(length, p.track_len, p.group);
+            self.shape(Some(length), None, None);
         }
         let group = egui::Button::new(format!("GRUPO {}", p.group)).fill(TROUGH);
         if reg(ui.add(group), "drum_group").clicked() {
-            self.shape(p.length, p.track_len, if p.group == 4 { 3 } else { 4 });
+            self.shape(None, None, Some(if p.group == 4 { 3 } else { 4 }));
         }
         let edit = self.state.bar.edit;
         let free = (0..PATTERNS as u8)
@@ -183,7 +187,11 @@ impl Ctx<'_> {
         let current = format_chain(&self.snap.song.chain);
         let id = ui.scope_id().with(("drum-chain", self.inst.id));
         let bar = &mut self.state.bar;
-        if !ui.memory(|m| m.has_focus(id)) {
+        // A rejected line stays to be fixed, until the chain changes elsewhere.
+        if bar.chain_error.as_ref().is_some_and(|(_, c)| *c != current) {
+            bar.chain_error = None;
+        }
+        if !ui.memory(|m| m.has_focus(id)) && bar.chain_error.is_none() {
             bar.chain_text.clone_from(&current);
         }
         let r = ui.add(
@@ -193,7 +201,9 @@ impl Ctx<'_> {
                 .desired_width(260.0),
         );
         let r = reg(r, "drum_chain");
-        if r.lost_focus() && bar.chain_text != current {
+        if r.lost_focus() && bar.chain_text == current {
+            bar.chain_error = None;
+        } else if r.lost_focus() {
             match parse_chain(&bar.chain_text) {
                 Ok(chain) => {
                     bar.chain_error = None;
@@ -202,10 +212,10 @@ impl Ctx<'_> {
                         chain,
                     });
                 }
-                Err(e) => bar.chain_error = Some(e),
+                Err(e) => bar.chain_error = Some((e, current.clone())),
             }
         }
-        if let Some(e) = &bar.chain_error {
+        if let Some((e, _)) = &bar.chain_error {
             ui.label(RichText::new(e).color(ACCENT));
         }
     }

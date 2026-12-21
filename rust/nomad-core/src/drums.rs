@@ -7,7 +7,7 @@
 //! renders it off the audio thread and hands it over with `set_bank`.
 
 use crate::clock::{Clock, STEPS, StepGrid, StepTracker};
-use crate::drum_song::{Chain, DRUM_STEPS, DrumSong, PATTERNS, locate};
+use crate::drum_song::{Chain, DRUM_STEPS, DrumSong, PATTERNS, locate, place, step_of};
 use crate::drum_synth::render_one_shot;
 use crate::params::DRUM_PARAMS;
 
@@ -137,13 +137,52 @@ impl DrumMachine {
     }
 
     pub fn set_shape(&mut self, slot: usize, length: u8, track_len: [u8; TRACKS], group: u8) {
+        self.edit_shape(slot, Some(length), Some(track_len), Some(group));
+    }
+
+    /// `set_shape`, changing only what is given: two edits of the same pattern that
+    /// were both made against an older state do not undo each other.
+    pub fn edit_shape(
+        &mut self,
+        slot: usize,
+        length: Option<u8>,
+        track_len: Option<[u8; TRACKS]>,
+        group: Option<u8>,
+    ) {
+        let place = self.chain_place();
         if let Some(p) = self.song.patterns.get_mut(slot) {
-            p.set_shape(length, track_len, group);
+            p.set_shape(
+                length.unwrap_or(p.length),
+                track_len.unwrap_or(p.track_len),
+                group.unwrap_or(p.group),
+            );
         }
+        self.keep_place(place);
     }
 
     pub fn set_chain(&mut self, chain: Chain) {
+        let place = self.chain_place();
         self.song.chain = chain;
+        self.keep_place(place);
+    }
+
+    /// Where the running chain is, before an edit.
+    fn chain_place(&self) -> Option<(usize, i64, usize)> {
+        let k = self.last?;
+        if !self.song.chain_on || self.chain_pending {
+            return None;
+        }
+        place(&self.song.chain, &self.song.patterns, k - self.origin)
+    }
+
+    /// Move the chain's start so the edit does not move the playhead: same entry,
+    /// repeat and step of the bar.
+    fn keep_place(&mut self, at: Option<(usize, i64, usize)>) {
+        if let (Some(at), Some(k)) = (at, self.last)
+            && let Some(rel) = step_of(&self.song.chain, &self.song.patterns, at)
+        {
+            self.origin = k - rel;
+        }
     }
 
     /// Running: switching on waits for the pattern's end, switching off loops what plays.
