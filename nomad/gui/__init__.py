@@ -1,1 +1,0 @@
-"""NOMAD SYNTH Tkinter widgets."""
