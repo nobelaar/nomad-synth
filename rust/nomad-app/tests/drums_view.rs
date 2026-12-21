@@ -258,3 +258,104 @@ fn follower_drum_shows_source_tempo() {
     );
     assert!(h.query_by_label("KICK").is_some());
 }
+
+fn click_label(h: &mut Harness<'static, S>, label: &str, mods: Modifiers) {
+    let pos = h.get_by_label(label).rect().center();
+    click_at(h, pos, mods);
+    step(h);
+}
+
+fn start(h: &mut Harness<'static, S>) {
+    h.state_mut().model.send(Command::Start(DRUMS));
+    step(h);
+}
+
+fn shape(h: &mut Harness<'static, S>, length: u8) {
+    h.state_mut().model.send(Command::DrumShape {
+        id: DRUMS,
+        slot: 0,
+        length,
+        track_len: [0; 6],
+        group: 4,
+    });
+    step(h);
+}
+
+#[test]
+fn slot_click_edits_and_queues() {
+    let mut h = harness();
+    start(&mut h);
+    click_label(&mut h, "patrón B", Modifiers::NONE);
+    assert_eq!(snap(&h).queued, Some(1));
+    click_label(&mut h, "tom 1", Modifiers::NONE);
+    assert_eq!(snap(&h).song.patterns[1].steps[3][0], 1);
+    assert_eq!(snap(&h).song.patterns[0].steps[3][0], 0);
+}
+
+#[test]
+fn shift_click_only_edits() {
+    let mut h = harness();
+    start(&mut h);
+    click_label(&mut h, "patrón C", Modifiers::SHIFT);
+    assert_eq!(snap(&h).queued, None);
+    click_label(&mut h, "tom 1", Modifiers::NONE);
+    assert_eq!(snap(&h).song.patterns[2].steps[3][0], 1);
+}
+
+fn type_chain(h: &mut Harness<'static, S>, text: &str) {
+    h.get_by_role(egui::accesskit::Role::TextInput).click();
+    h.run_steps(2);
+    h.event(Event::Text(text.into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    step(h);
+}
+
+#[test]
+fn bad_chain_text_is_not_sent() {
+    let mut h = harness();
+    type_chain(&mut h, "A*0");
+    assert_eq!(snap(&h).song.chain.len, 0);
+    assert!(h.query_by_label_contains("no se entiende").is_some());
+    type_chain(&mut h, "A B*2");
+    assert_eq!(snap(&h).song.chain.len, 2);
+    assert!(h.query_by_label_contains("no se entiende").is_none());
+    click_label(&mut h, "CADENA", Modifiers::NONE);
+    assert!(snap(&h).song.chain_on);
+}
+
+#[test]
+fn long_pattern_has_two_pages() {
+    let mut h = harness();
+    assert!(h.query_by_label("17-32").is_none());
+    shape(&mut h, 20);
+    assert!(h.query_by_label("kick 17").is_none());
+    click_label(&mut h, "17-32", Modifiers::NONE);
+    click_label(&mut h, "kick 17", Modifiers::NONE);
+    assert_eq!(snap(&h).song.patterns[0].steps[0][16], 1);
+    click_label(&mut h, "kick 21", Modifiers::NONE);
+    assert_eq!(snap(&h).song.patterns[0].steps[0][20], 0, "past the length");
+}
+
+#[test]
+fn duplicate_copies_to_first_empty_slot() {
+    let mut h = harness();
+    click_label(&mut h, "DUPLICAR", Modifiers::NONE);
+    let p = snap(&h).song.patterns;
+    assert_eq!(p[1], p[0]);
+    click_label(&mut h, "tom 1", Modifiers::NONE);
+    assert_eq!(snap(&h).song.patterns[1].steps[3][0], 1);
+    assert_eq!(snap(&h).song.patterns[0].steps[3][0], 0);
+}
+
+#[test]
+fn panel_fits_1366() {
+    // 1366 minus the 270 px side panel.
+    let mut h = harness_for(DRUMS, 1096.0);
+    shape(&mut h, 32);
+    for l in ["kick 16", "DUPLICAR", "17-32", "patrón H"] {
+        let right = h.get_by_label(l).rect().max.x;
+        assert!(right <= 1096.0, "{l} ends at {right}");
+    }
+}

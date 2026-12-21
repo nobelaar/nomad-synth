@@ -62,6 +62,7 @@ impl Args {
 pub mod arp_view;
 pub mod bench;
 pub mod devices;
+mod drums_song_bar;
 pub mod drums_view;
 pub mod header;
 pub mod help;

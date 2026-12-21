@@ -167,6 +167,12 @@ fn every_visible_control_has_help() {
         "drum_steps",
         "drum_transport",
         "drums_view",
+        "drum_slots",
+        "drum_length",
+        "drum_group",
+        "drum_track_length",
+        "drum_dup",
+        "drum_chain",
     ] {
         assert!(drums.contains(k), "missing {k}");
     }
