@@ -168,7 +168,7 @@ fn position_follows_clock() {
 fn stopped_clock_releases_hanging_note() {
     let mut seq = StepSequencer::new(SR);
     seq.enabled = true;
-    seq.grid.division = 1.0;
+    seq.set_division(1.0);
     seq.set_step(0, true, Some(60), None);
     let mut clock = Clock::new(SR);
     clock.start();
@@ -224,4 +224,30 @@ fn remove_note_out_of_range_step_is_noop() {
     let mut seq = chord_seq();
     seq.remove_note(16, 60);
     assert_eq!(seq.chord(2), [60, 64, 67]);
+}
+
+#[test]
+fn raising_the_division_live_does_not_silence_the_sequencer() {
+    // Step numbers count in the old grid: a coarser one must not wait minutes.
+    let mut seq = StepSequencer::new(SR);
+    seq.enabled = true;
+    seq.set_step(0, true, Some(60), Some(100));
+    seq.grid.length = 1;
+    let mut clock = Clock::new(SR);
+    clock.bpm = 120.0;
+    clock.start();
+    let (mut sink, live) = (Recorder::default(), [false; 128]);
+    let run = |seq: &mut StepSequencer, clock: &mut Clock, sink: &mut Recorder, secs: usize| {
+        for _ in 0..secs * 16 {
+            seq.poll(clock, 1, sink, &live);
+            clock.advance(3000);
+            seq.advance(3000, sink, &live);
+        }
+    };
+    run(&mut seq, &mut clock, &mut sink, 60); // 60 s at 1/16
+    seq.set_division(1.0);
+    sink.trace.clear();
+    run(&mut seq, &mut clock, &mut sink, 20); // 40 beats
+    let ons = sink.trace.chunks(4).filter(|e| e[1] == 1.0).count();
+    assert!(ons >= 30, "only {ons} notes in 20 s after raising DIV");
 }

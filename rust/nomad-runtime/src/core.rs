@@ -8,7 +8,6 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use nomad_core::engine::Engine;
-use nomad_core::sequencer::snap_division;
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
 use crate::command::{Command, Garbage};
@@ -306,9 +305,8 @@ impl AudioCore {
                 }
             }
             Command::SeqDivision { id, division } => {
-                // Snapped to the allowed values, as presets do; non-finite is ignored.
-                if let (Some(s), true) = (e.synth_mut(id), division.is_finite()) {
-                    s.sequencer.grid.division = snap_division(division);
+                if let Some(s) = e.synth_mut(id) {
+                    s.sequencer.set_division(division);
                 }
             }
             Command::SeqLength { id, length } => {
