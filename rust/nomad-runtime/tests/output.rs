@@ -128,6 +128,7 @@ fn core_survives_close() {
     let slot = CoreSlot::new(core);
     ctl.send(Command::DrumSetStep {
         id: 2,
+        slot: 0,
         track: 3,
         step: 9,
         level: 2,
@@ -142,7 +143,10 @@ fn core_survives_close() {
         assert!(busy.iter().all(|&x| x == 0.0));
     }
     let mut core = slot.take().expect("the same core comes back");
-    assert_eq!(core.engine_mut().drums_mut(2).unwrap().steps[3][9], 2);
+    assert_eq!(
+        core.engine_mut().drums_mut(2).unwrap().song.patterns[0].steps[3][9],
+        2
+    );
     assert!(slot.take().is_none());
     let mut busy = vec![1.0f32; 64];
     slot.render_stereo(&mut busy, 2);
@@ -160,6 +164,7 @@ fn switch_device_keeps_engine_state() {
         .unwrap();
     ctl.send(nomad_runtime::Command::DrumSetStep {
         id: 2,
+        slot: 0,
         track: 1,
         step: 5,
         level: 2,
@@ -171,7 +176,10 @@ fn switch_device_keeps_engine_state() {
         .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(300));
     let mut core = out.close();
-    assert_eq!(core.engine_mut().drums_mut(2).unwrap().steps[1][5], 2);
+    assert_eq!(
+        core.engine_mut().drums_mut(2).unwrap().song.patterns[0].steps[1][5],
+        2
+    );
     let bad = AudioOutput::start_or_return(core, Some(9999), rate, 512);
     assert!(
         bad.is_err_and(|(e, _core)| e.contains("9999")),

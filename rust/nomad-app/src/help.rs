@@ -43,7 +43,7 @@ fn texts() -> &'static HashMap<String, (String, String)> {
 }
 
 /// Texts of controls that only the Rust app has (not in `nomad/gui/help.py`).
-const EXTRA: [(&str, &str, &str); 10] = [
+const EXTRA: [(&str, &str, &str); 17] = [
     (
         "arp_toggle",
         "ARP",
@@ -78,6 +78,41 @@ const EXTRA: [(&str, &str, &str); 10] = [
         "seq_roll",
         "Ventana del secuenciador",
         "Abre una grilla de notas para editar el patrón y los acordes con el mouse. Atajo: S.",
+    ),
+    (
+        "drum_slots",
+        "Patrones",
+        "Ocho patrones, de A a H. Clic: lo editás y, con la batería andando, entra cuando termina el que suena (apaga la cadena). Shift+clic: lo editás sin cambiar lo que suena.",
+    ),
+    (
+        "drum_length",
+        "Largo del patrón",
+        "Cantidad de semicorcheas, de 1 a 32. Un 4/4 son 16; un 3/4 o un 6/8, 12.",
+    ),
+    (
+        "drum_group",
+        "Agrupado",
+        "Separa los pasos de a 3 o de a 4 para leer el compás. No cambia el sonido.",
+    ),
+    (
+        "drum_track_length",
+        "Largo de la pista",
+        "Con un número, la pista repite solo esos pasos dentro del patrón. Con =, usa el largo del patrón.",
+    ),
+    (
+        "drum_dup",
+        "Duplicar",
+        "Copia el patrón que estás editando al primer patrón vacío.",
+    ),
+    (
+        "drum_chain",
+        "Cadena",
+        "Orden de los patrones: A*3 F B*4 toca A tres veces, F una y B cuatro, y vuelve a empezar.",
+    ),
+    (
+        "drum_pages",
+        "Páginas",
+        "Los patrones de más de 16 pasos se ven en dos páginas.",
     ),
     (
         "tab_spiral",

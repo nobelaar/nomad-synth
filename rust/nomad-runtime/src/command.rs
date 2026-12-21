@@ -1,7 +1,7 @@
 //! Messages to the audio thread and the objects it hands back for freeing.
 
 use nomad_core::arp::ArpSetting;
-use nomad_core::clock::STEPS;
+use nomad_core::drum_song::{Chain, DrumSong};
 use nomad_core::engine::{Instance, InstrumentId};
 pub use nomad_core::sequencer::SeqPattern;
 use nomad_core::synth::Control;
@@ -113,15 +113,45 @@ pub enum Command {
     },
     DrumSetStep {
         id: InstrumentId,
+        slot: u8,
         track: u8,
         step: u8,
         level: u8,
     },
-    DrumClear(InstrumentId),
-    /// A whole drum pattern at once (presets).
-    DrumLoadPattern {
+    DrumClear {
         id: InstrumentId,
-        steps: [[u8; STEPS]; 6],
+        slot: u8,
+    },
+    DrumCopy {
+        id: InstrumentId,
+        from: u8,
+        to: u8,
+    },
+    /// A pattern's length, per-track loops (0 = the pattern's) and grouping.
+    DrumShape {
+        id: InstrumentId,
+        slot: u8,
+        length: u8,
+        track_len: [u8; 6],
+        group: u8,
+    },
+    DrumChain {
+        id: InstrumentId,
+        chain: Chain,
+    },
+    DrumChainOn {
+        id: InstrumentId,
+        on: bool,
+    },
+    /// Play that pattern: at once when stopped, else when the current one ends.
+    DrumSelect {
+        id: InstrumentId,
+        slot: u8,
+    },
+    /// A whole song at once (presets); the box comes back as garbage.
+    DrumLoadSong {
+        id: InstrumentId,
+        song: Box<DrumSong>,
     },
     DrumTrigger {
         id: InstrumentId,
@@ -154,4 +184,5 @@ pub enum Garbage {
     Instance(Box<Instance>),
     Shot(Box<Vec<f32>>),
     Pattern(Box<SeqPattern>),
+    Song(Box<DrumSong>),
 }

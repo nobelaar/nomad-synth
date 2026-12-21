@@ -345,20 +345,60 @@ impl AudioCore {
                 e.load_seq_pattern(id, &pattern);
                 trash(garbage, pending, Garbage::Pattern(pattern));
             }
-            Command::DrumLoadPattern { id, steps } => e.load_drum_pattern(id, &steps),
+            Command::DrumLoadSong { id, song } => {
+                e.load_drum_song(id, &song);
+                trash(garbage, pending, Garbage::Song(song));
+            }
             Command::DrumSetStep {
                 id,
+                slot,
                 track,
                 step,
                 level,
             } => {
                 if let Some(d) = e.drums_mut(id) {
-                    d.set_step(usize::from(track), usize::from(step), level);
+                    d.set_step(
+                        usize::from(slot),
+                        usize::from(track),
+                        usize::from(step),
+                        level,
+                    );
                 }
             }
-            Command::DrumClear(id) => {
+            Command::DrumClear { id, slot } => {
                 if let Some(d) = e.drums_mut(id) {
-                    d.clear_pattern();
+                    d.clear_pattern(usize::from(slot));
+                }
+            }
+            Command::DrumCopy { id, from, to } => {
+                if let Some(d) = e.drums_mut(id) {
+                    d.copy_pattern(usize::from(from), usize::from(to));
+                }
+            }
+            Command::DrumShape {
+                id,
+                slot,
+                length,
+                track_len,
+                group,
+            } => {
+                if let Some(d) = e.drums_mut(id) {
+                    d.set_shape(usize::from(slot), length, track_len, group);
+                }
+            }
+            Command::DrumChain { id, chain } => {
+                if let Some(d) = e.drums_mut(id) {
+                    d.set_chain(chain);
+                }
+            }
+            Command::DrumChainOn { id, on } => {
+                if let Some(d) = e.drums_mut(id) {
+                    d.set_chain_on(on);
+                }
+            }
+            Command::DrumSelect { id, slot } => {
+                if let Some(d) = e.drums_mut(id) {
+                    d.select(slot);
                 }
             }
             Command::DrumTrigger {

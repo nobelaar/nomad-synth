@@ -189,7 +189,7 @@ fn commands_are_allocation_free() {
         e.render(&mut out);
         e.set_source(SYNTH, None);
         let d = e.drums_mut(DRUMS).unwrap();
-        d.set_step(2, 5, 2);
+        d.set_step(0, 2, 5, 2);
         d.trigger(3, 0.9);
         e.set_drum_value(DRUMS, swing, 0.3);
         e.set_target_synth(SYNTH);

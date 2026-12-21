@@ -28,7 +28,9 @@ Rust que no asigna memoria en el hilo de audio. Es un solo programa: lo bajás y
 
 **Machine Drum**
 - Seis instrumentos sintetizados: bombo, caja, clap, tom y hi-hats cerrado y abierto. No usa samples.
-- 16 pasos con acentos, swing, y afinación, caída y nivel por instrumento.
+- 8 patrones (A a H), de 1 a 32 pasos cada uno, con acentos; cada pista puede repetir un largo propio más corto.
+- Cadena de texto para armar la canción (`A*3 F B*4`) y lanzamiento de patrones en vivo.
+- Swing, y afinación, caída y nivel por instrumento.
 
 **Sesión**
 - Pestañas: tantos Synths y Machine Drums como quieras, todos sonando y mezclados.
@@ -82,6 +84,10 @@ plataformas, pero falta probar el audio y el MIDI con hardware real. Si podés a
 | `REC` / `REST` | Graba notas en la secuencia / deja un paso en silencio al grabar por pasos |
 | `DIV` / `LEN` / `GATE` | Duración de cada paso / cantidad de pasos / duración de las notas |
 | Nombre de un instrumento de la batería | Lo dispara para escucharlo |
+| Clic en un patrón (A–H) | Lo edita; con la batería andando, entra al terminar el actual y apaga la cadena |
+| `Shift` + clic en un patrón | Lo edita sin cambiar lo que suena |
+| `CADENA` y su texto | Toca los patrones en orden: `A*3 F B*4`. Se aplica con Enter |
+| `LARGO` / `GRUPO` / `DUPLICAR` | Pasos del patrón / separación visual de a 3 o 4 / copia a un patrón vacío |
 | `BPM`, `-`, `+`, `TAP` | Tempo: arrastrando, de a uno, o marcándolo a mano |
 | `CLOCK` | Reloj propio o el de otro instrumento |
 | `MUTE` / `LEVEL` / `MASTER` | Silencio y nivel de cada instrumento / volumen general |
@@ -135,7 +141,7 @@ Herramientas:
 
 - Lectura: `get_state`, `get_instrument`, `list_params`, `list_presets`
 - Instrumentos, sonido y transporte: `add_instrument`, `close_instrument`, `select_instrument`, `set_target`, `set_source`, `set_param`, `set_master`, `set_level`, `set_mute`, `set_bpm`, `play`, `stop`
-- Notas, secuenciador y baterías: `note_on`, `panic`, `drum_trigger`, `seq_set_step`, `seq_set`, `seq_enable`, `arp_enable`, `arp_config`, `seq_clear`, `drum_set_step`, `drum_clear`
+- Notas, secuenciador y baterías: `note_on`, `panic`, `drum_trigger`, `seq_set_step`, `seq_set`, `seq_enable`, `arp_enable`, `arp_config`, `seq_clear`, `drum_set_step`, `drum_clear`, `drum_pattern`, `drum_chain`, `drum_select`
 - Presets y pestañas: `load_preset`, `save_preset`, `open_spiral`, `close_spiral`
 
 ## Compilar desde el código

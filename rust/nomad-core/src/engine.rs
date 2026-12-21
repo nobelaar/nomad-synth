@@ -11,10 +11,11 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
 
-use crate::clock::{Clock, STEPS};
+use crate::clock::Clock;
+use crate::drum_song::DrumSong;
 use crate::drum_synth::render_one_shot;
 use crate::drums::{DrumMachine, ValueEffect};
-use crate::mirror::InstrumentShared;
+use crate::mirror::{InstrumentShared, NO_SLOT};
 use crate::params::{SYNTH_PARAMS, pid};
 use crate::smoother::Smoother;
 use crate::synth::{CONTROL_BLOCK, Synth};
@@ -405,14 +406,10 @@ impl Engine {
         }
     }
 
-    /// A preset's drum pattern on machine `id`; levels clamped to 0..=2.
-    pub fn load_drum_pattern(&mut self, id: InstrumentId, steps: &[[u8; STEPS]; 6]) {
+    /// A preset's song on drum machine `id` (no allocation).
+    pub fn load_drum_song(&mut self, id: InstrumentId, song: &DrumSong) {
         if let Some(d) = self.drums_mut(id) {
-            for (row, src) in d.steps.iter_mut().zip(steps) {
-                for (x, &v) in row.iter_mut().zip(src) {
-                    *x = v.min(2);
-                }
-            }
+            d.load_song(song);
         }
     }
 
@@ -634,11 +631,27 @@ impl Engine {
                     for (a, &v) in m.values.iter().zip(d.values.iter()) {
                         a.set(v);
                     }
-                    for (row, src) in m.steps.iter().zip(&d.steps) {
-                        for (a, &x) in row.iter().zip(src) {
+                    for (s, p) in d.song.patterns.iter().enumerate() {
+                        for (row, src) in m.drum_steps[s].iter().zip(&p.steps) {
+                            for (a, &x) in row.iter().zip(src) {
+                                a.store(x, Relaxed);
+                            }
+                        }
+                        m.drum_length[s].store(p.length, Relaxed);
+                        for (a, &x) in m.drum_track_len[s].iter().zip(&p.track_len) {
                             a.store(x, Relaxed);
                         }
+                        m.drum_group[s].store(p.group, Relaxed);
                     }
+                    for ([slot, reps], e) in m.chain.iter().zip(&d.song.chain.entries) {
+                        slot.store(e.slot, Relaxed);
+                        reps.store(e.reps, Relaxed);
+                    }
+                    m.chain_len.store(d.song.chain.len, Relaxed);
+                    m.chain_on.store(d.song.chain_on, Relaxed);
+                    m.play_slot.store(d.playing_slot(&eff), Relaxed);
+                    m.queued_slot
+                        .store(d.queued_slot().unwrap_or(NO_SLOT), Relaxed);
                     m.playing.store(eff.running, Relaxed);
                 }
             }

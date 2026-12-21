@@ -164,7 +164,7 @@ fn drum_preset_from_menu() {
         .unwrap()
         .shared
         .drum_snapshot(&mut d);
-    assert_eq!(d.steps[1][4], 2);
+    assert_eq!(d.song.patterns[0].steps[1][4], 2);
     assert_eq!(d.values[4], 0.4);
     assert!(h.query_by_label("Breakbeat ⏷").is_some());
 }

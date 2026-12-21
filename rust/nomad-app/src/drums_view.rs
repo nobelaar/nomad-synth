@@ -1,5 +1,5 @@
-//! Machine Drum view (`DrumView` of `nomad/gui/drums_view.py`): SWING and CLEAR,
-//! then one row per instrument (name = trigger, tune/decay/level knobs, 16 steps).
+//! Machine Drum view: the pattern and chain bar (`drums_song_bar`), then one row per
+//! instrument (name = trigger, tune/decay/level knobs, track length, a page of 16 steps).
 //! Values come from the mirror through `ParamSync`; a tune/decay change re-renders
 //! the one-shot here (off the audio thread), throttled like `DrumMachine.set_value`.
 
@@ -12,6 +12,7 @@ use nomad_core::params::{DRUM_PARAMS, INSTRUMENTS};
 use nomad_runtime::Command;
 use nomad_runtime::mirror::DrumSnapshot;
 
+use crate::drums_song_bar::SongBar;
 use crate::help::{reg, reg_rect};
 use crate::model::{AppModel, InstrumentView};
 use crate::param_sync::SynthParams;
@@ -71,6 +72,7 @@ pub struct DrumViewState {
     values: SynthParams,
     regen: Regen,
     context: Option<(usize, egui::Pos2)>,
+    pub(crate) bar: SongBar,
 }
 
 impl Default for DrumViewState {
@@ -80,6 +82,7 @@ impl Default for DrumViewState {
             values: SynthParams::new(&defaults),
             regen: Regen::default(),
             context: None,
+            bar: SongBar::default(),
         }
     }
 }
@@ -94,11 +97,11 @@ pub fn toggled(current: u8, accent: bool) -> u8 {
     }
 }
 
-struct Ctx<'a> {
-    state: &'a mut DrumViewState,
-    inst: &'a InstrumentView,
-    snap: DrumSnapshot,
-    send: Vec<Command>,
+pub(crate) struct Ctx<'a> {
+    pub(crate) state: &'a mut DrumViewState,
+    pub(crate) inst: &'a InstrumentView,
+    pub(crate) snap: DrumSnapshot,
+    pub(crate) send: Vec<Command>,
     now: Instant,
 }
 
@@ -132,24 +135,38 @@ impl Ctx<'_> {
         }
     }
 
+    /// One page of track `t` of the pattern being edited; `playhead` is its local step.
     fn steps(&mut self, ui: &mut egui::Ui, t: usize, playhead: i32) {
+        let slot = self.state.bar.edit;
+        let pattern = self.snap.song.patterns[usize::from(slot)];
+        let len = pattern.len_of(t);
+        let group = usize::from(pattern.group.max(3));
+        let first = usize::from(self.state.bar.page) * STEPS;
+        let cursor = usize::try_from(playhead).ok().map(|k| k % len);
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            for s in 0..STEPS {
-                if s > 0 && s % 4 == 0 {
+            for (s, &hit) in pattern.steps[t].iter().enumerate().skip(first).take(STEPS) {
+                if s > first && s % group == 0 {
                     ui.add_space(4.0);
                 }
-                let level = self.snap.steps[t][s];
-                let (rect, r) = ui.allocate_exact_size(Vec2::new(22.0, 20.0), Sense::click());
+                let live = s < len;
+                let level = if live { hit } else { 0 };
+                let sense = if live { Sense::click() } else { Sense::hover() };
+                let (rect, r) = ui.allocate_exact_size(Vec2::new(22.0, 20.0), sense);
                 let r = reg(r, "drum_steps");
                 let name = format!("{} {}", INSTRUMENTS[t], s + 1);
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, &name));
                 let fill = match level {
                     1 => GREEN,
                     2 => ACCENT,
-                    _ => TROUGH,
+                    _ if live => TROUGH,
+                    _ => BG,
                 };
-                let border = if playhead == s as i32 { PLAYHEAD } else { BG };
+                let border = match (cursor == Some(s), live) {
+                    (true, _) => PLAYHEAD,
+                    (false, true) => BG,
+                    (false, false) => TROUGH,
+                };
                 ui.painter().rect_filled(rect, 0.0, fill);
                 ui.painter().rect_stroke(
                     rect,
@@ -157,10 +174,11 @@ impl Ctx<'_> {
                     Stroke::new(2.0, border),
                     egui::StrokeKind::Inside,
                 );
-                if r.clicked() {
+                if live && r.clicked() {
                     let accent = ui.input(|i| i.modifiers.shift);
                     self.send.push(Command::DrumSetStep {
                         id: self.inst.id,
+                        slot,
                         track: t as u8,
                         step: s as u8,
                         level: toggled(level, accent),
@@ -188,6 +206,7 @@ impl Ctx<'_> {
             for f in 0..3 {
                 c.knob(ui, 3 * t + f);
             }
+            c.track_length(ui, t);
         };
         if wide {
             ui.horizontal(|ui| {
@@ -237,7 +256,7 @@ pub fn drums_view_ui(
     use std::sync::atomic::Ordering::Relaxed;
     let mut snap = DrumSnapshot::default();
     inst.shared.drum_snapshot(&mut snap);
-    let playhead = inst.shared.step.load(Relaxed);
+    let step = inst.shared.step.load(Relaxed);
     let wide = ui.available_width() >= WIDE;
     let mut c = Ctx {
         state,
@@ -246,15 +265,15 @@ pub fn drums_view_ui(
         send: Vec::new(),
         now,
     };
+    c.follow(step);
     let panel = ui.scope(|ui| {
-        let top = ui.horizontal(|ui| {
-            c.knob(ui, SWING);
-            ui.add_space(8.0);
-            if ui.add(egui::Button::new("CLEAR").fill(TROUGH)).clicked() {
-                c.send.push(Command::DrumClear(inst.id));
-            }
-        });
-        reg_rect(ui.ctx(), top.response.rect, "drum_transport");
+        c.song_bar(ui, |c, ui| c.knob(ui, SWING));
+        // The playhead shows only on the pattern that is sounding.
+        let playhead = if c.state.bar.edit == c.snap.play_slot {
+            step
+        } else {
+            -1
+        };
         for t in 0..TRACKS {
             c.row(ui, t, wide, playhead);
         }

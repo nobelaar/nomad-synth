@@ -157,7 +157,14 @@ impl StepTracker {
         }
     }
 
+    /// `poll_abs`, wrapped into the grid's pattern.
     pub fn poll(&mut self, grid: &StepGrid, clock: &Clock, clock_id: u64) -> Option<usize> {
+        self.poll_abs(grid, clock, clock_id)
+            .map(|k| grid.pattern_step(k))
+    }
+
+    /// The absolute step to fire now, if any.
+    pub fn poll_abs(&mut self, grid: &StepGrid, clock: &Clock, clock_id: u64) -> Option<i64> {
         if self.clock != Some(clock_id) {
             // Source switched: join mid-run, never restart the pattern. A step on the
             // very boundary was already played by the old clock.
@@ -186,7 +193,7 @@ impl StepTracker {
         if fresh && (joined || (clock.pos - grid.step_start(k)).abs() > EPS) {
             return None; // joined mid-step (or at a handover): wait for the next boundary
         }
-        Some(grid.pattern_step(k))
+        Some(k)
     }
 
     pub fn frames_to_event(&self, grid: &StepGrid, clock: &Clock) -> i64 {

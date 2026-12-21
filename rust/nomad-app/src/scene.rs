@@ -72,10 +72,10 @@ pub fn load_pad(e: &mut Engine, id: InstrumentId) {
 /// Load the "4x4" drum pattern into machine `id`.
 pub fn load_four(e: &mut Engine, id: InstrumentId) {
     let Some(d) = e.drums_mut(id) else { return };
-    d.clear_pattern();
+    d.clear_pattern(0);
     for (track, hits) in FOUR.iter().enumerate() {
         for &(step, level) in *hits {
-            d.set_step(track, step, level);
+            d.set_step(0, track, step, level);
         }
     }
 }

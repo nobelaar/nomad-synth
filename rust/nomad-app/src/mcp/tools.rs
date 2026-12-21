@@ -3,7 +3,9 @@
 use std::time::{Duration, Instant};
 
 use nomad_core::arp::{ArpMode, ArpSetting};
+use nomad_core::drum_song::{parse_chain, slot_index};
 use nomad_core::engine::InstrumentId;
+use nomad_core::mirror::DrumSnapshot;
 use std::sync::atomic::Ordering::Relaxed;
 
 use nomad_core::engine::Kind;
@@ -34,6 +36,7 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 pub fn descriptors() -> Vec<Value> {
     let id = json!({ "type": "integer", "description": "instrument id from get_state" });
     let kind = json!({ "type": "string", "enum": ["synth", "drums"] });
+    let slot = json!({ "type": "string", "enum": ["A", "B", "C", "D", "E", "F", "G", "H"] });
     vec![
         tool(
             "get_state",
@@ -223,19 +226,47 @@ pub fn descriptors() -> Vec<Value> {
         ),
         tool(
             "drum_set_step",
-            "Set a drum step level: 0 off, 1 normal, 2 accent.",
+            "Set a drum step level: 0 off, 1 normal, 2 accent. Pattern A by default.",
             json!({
-                "id": id, "track": { "type": "integer", "minimum": 0, "maximum": 5 },
-                "step": { "type": "integer", "minimum": 0, "maximum": 15 },
+                "id": id, "pattern": slot, "track": { "type": "integer", "minimum": 0, "maximum": 5 },
+                "step": { "type": "integer", "minimum": 0, "maximum": 31 },
                 "level": { "type": "integer", "minimum": 0, "maximum": 2 },
             }),
             &["id", "track", "step", "level"],
         ),
         tool(
             "drum_clear",
-            "Clear a drum pattern.",
-            json!({ "id": id }),
+            "Clear a drum pattern (A by default).",
+            json!({ "id": id, "pattern": slot }),
             &["id"],
+        ),
+        tool(
+            "drum_pattern",
+            "Set a drum pattern's length in 16ths, visual grouping (3 or 4) and per-track \
+             loop lengths (0 = the pattern's). Omitted settings stay.",
+            json!({
+                "id": id, "pattern": slot,
+                "length": { "type": "integer", "minimum": 1, "maximum": 32 },
+                "group": { "type": "integer", "enum": [3, 4] },
+                "track_lengths": {
+                    "type": "array", "minItems": 6, "maxItems": 6,
+                    "items": { "type": "integer", "minimum": 0, "maximum": 32 },
+                },
+            }),
+            &["id", "pattern"],
+        ),
+        tool(
+            "drum_chain",
+            "Order drum patterns into a song, e.g. \"A*3 F B*4\", and switch the chain on or off.",
+            json!({ "id": id, "chain": { "type": "string" }, "on": { "type": "boolean" } }),
+            &["id"],
+        ),
+        tool(
+            "drum_select",
+            "Play a drum pattern: at once when stopped, else when the current one ends \
+             (which switches the chain off).",
+            json!({ "id": id, "pattern": slot }),
+            &["id", "pattern"],
         ),
     ]
 }
@@ -371,11 +402,13 @@ pub fn call(
         "arp_config" => arp_config(app, args),
         "drum_set_step" => {
             let id = drums_id(app, args)?;
+            let slot = slot_arg(args)?.unwrap_or(0);
             let track = arg_int(args, "track", 0, 5)?;
-            let step = arg_int(args, "step", 0, 15)?;
+            let step = arg_int(args, "step", 0, 31)?;
             let level = arg_int(args, "level", 0, 2)?;
             app.model.send(Command::DrumSetStep {
                 id,
+                slot,
                 track,
                 step,
                 level,
@@ -384,11 +417,81 @@ pub fn call(
         }
         "drum_clear" => {
             let id = drums_id(app, args)?;
-            app.model.send(Command::DrumClear(id));
+            let slot = slot_arg(args)?.unwrap_or(0);
+            app.model.send(Command::DrumClear { id, slot });
+            Ok(json!({}))
+        }
+        "drum_pattern" => drum_pattern(app, args),
+        "drum_chain" => drum_chain(app, args),
+        "drum_select" => {
+            let id = drums_id(app, args)?;
+            let slot = slot_arg(args)?.ok_or("missing \"pattern\": a letter from A to H")?;
+            app.model.send(Command::DrumSelect { id, slot });
             Ok(json!({}))
         }
         _ => Err(format!("unknown tool: {name}")),
     }
+}
+
+/// The optional `pattern` letter as a slot index.
+fn slot_arg(args: &Value) -> Result<Option<u8>, String> {
+    let Some(v) = args.get("pattern").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    v.as_str()
+        .and_then(slot_index)
+        .map(Some)
+        .ok_or_else(|| "invalid \"pattern\": must be a letter from A to H".into())
+}
+
+fn drum_pattern(app: &mut NomadApp, args: &Value) -> Result<Value, String> {
+    let id = drums_id(app, args)?;
+    let slot = slot_arg(args)?.ok_or("missing \"pattern\": a letter from A to H")?;
+    let length = opt_int(args, "length", 1, 32)?;
+    let group = opt_int(args, "group", 3, 4)?;
+    let tracks = match args.get("track_lengths").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => {
+            let bad = "invalid \"track_lengths\": six integers from 0 to 32";
+            let list = v.as_array().filter(|a| a.len() == 6).ok_or(bad)?;
+            let mut out = [0u8; 6];
+            for (o, x) in out.iter_mut().zip(list) {
+                *o = x.as_u64().filter(|&n| n <= 32).ok_or(bad)? as u8;
+            }
+            Some(out)
+        }
+    };
+    let mut now = DrumSnapshot::default();
+    arg_id(app, args)?.shared.drum_snapshot(&mut now);
+    let p = now.song.patterns[usize::from(slot)];
+    app.model.send(Command::DrumShape {
+        id,
+        slot,
+        length: length.unwrap_or(p.length),
+        track_len: tracks.unwrap_or(p.track_len),
+        group: group.unwrap_or(p.group),
+    });
+    Ok(json!({}))
+}
+
+fn drum_chain(app: &mut NomadApp, args: &Value) -> Result<Value, String> {
+    let id = drums_id(app, args)?;
+    // Both are read before anything is sent: a bad call changes nothing.
+    let chain = match args.get("chain").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(parse_chain(v.as_str().ok_or("invalid \"chain\": text")?)?),
+    };
+    let on = match args.get("on").filter(|v| !v.is_null()) {
+        None => None,
+        Some(v) => Some(v.as_bool().ok_or("invalid \"on\": true or false")?),
+    };
+    if let Some(chain) = chain {
+        app.model.send(Command::DrumChain { id, chain });
+    }
+    if let Some(on) = on {
+        app.model.send(Command::DrumChainOn { id, on });
+    }
+    Ok(json!({}))
 }
 
 /// The live instance named by `args.id`; unknown or closing ones are "no instrument".

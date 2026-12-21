@@ -2,6 +2,7 @@ mod common;
 
 use common::{Blob, assert_checksums, assert_close, drums_render, num};
 use nomad_core::clock::Clock;
+use nomad_core::drum_song::{DrumSong, parse_chain};
 use nomad_core::drum_synth::render_one_shot;
 use nomad_core::drums::{DrumMachine, ValueEffect};
 use nomad_core::params::{DRUM_PARAMS, INSTRUMENTS, find};
@@ -47,11 +48,12 @@ fn run(m: &serde_json::Value) -> Vec<f64> {
             "start" => clock.start(),
             "trigger" => dm.trigger(track(s(1)), num(&c[2])),
             "step" => dm.set_step(
+                0,
                 track(s(1)),
                 c[2].as_u64().unwrap() as usize,
                 c[3].as_u64().unwrap() as u8,
             ),
-            "clear" => dm.clear_pattern(),
+            "clear" => dm.clear_pattern(0),
             "stop_all" => dm.stop_all(&mut clock),
             "render" => {
                 let mut left = c[1].as_u64().unwrap() as usize;
@@ -95,7 +97,12 @@ fn default_pattern_matches_python() {
             .unwrap();
     let dm = DrumMachine::new(SR);
     assert_eq!(
-        dm.steps.iter().map(|r| r.to_vec()).collect::<Vec<_>>(),
+        dm.song.patterns[0]
+            .steps
+            .iter()
+            .map(|r| &r[..16])
+            .map(|r| r.to_vec())
+            .collect::<Vec<_>>(),
         want
     );
 }
@@ -151,12 +158,139 @@ fn set_value_effects() {
 #[test]
 fn step_levels_clamped() {
     let mut dm = DrumMachine::new(SR);
-    dm.set_step(2, 3, 9);
-    assert_eq!(dm.steps[2][3], 2);
-    dm.set_step(2, 3, 0);
-    assert_eq!(dm.steps[2][3], 0);
-    dm.set_step(9, 3, 1); // bad track: ignored
-    dm.set_step(2, 99, 1); // bad step: ignored
-    dm.clear_pattern();
-    assert!(dm.steps.iter().flatten().all(|&s| s == 0));
+    dm.set_step(0, 2, 3, 9);
+    assert_eq!(dm.song.patterns[0].steps[2][3], 2);
+    dm.set_step(0, 2, 3, 0);
+    assert_eq!(dm.song.patterns[0].steps[2][3], 0);
+    dm.set_step(0, 9, 3, 1); // bad track: ignored
+    dm.set_step(0, 2, 99, 1); // bad step: ignored
+    dm.set_step(8, 2, 3, 1); // bad slot: ignored
+    dm.clear_pattern(0);
+    assert!(dm.song.patterns[0].steps.iter().flatten().all(|&s| s == 0));
+}
+
+/// A 16th at 120 bpm and 48 kHz.
+const STEP: usize = 6000;
+
+/// A silent machine (all patterns empty, no swing) with a running 120 bpm clock.
+fn rig() -> (DrumMachine, Clock) {
+    let mut dm = DrumMachine::new(SR);
+    dm.clear_pattern(0);
+    dm.set_value(pid("swing"), 0.0);
+    let mut clock = Clock::new(SR);
+    clock.bpm = 120.0;
+    clock.start();
+    (dm, clock)
+}
+
+/// Render until the middle of absolute step `k`.
+fn to_step(dm: &mut DrumMachine, clock: &mut Clock, k: usize) -> Vec<f64> {
+    let done = (clock.pos * 4.0 * STEP as f64).round() as usize;
+    let mut out = vec![0.0; k * STEP + STEP / 2 - done];
+    drums_render(dm, clock, ID, &mut out);
+    out
+}
+
+fn at(dm: &DrumMachine, clock: &Clock) -> (u8, usize) {
+    (dm.playing_slot(clock), dm.position(clock))
+}
+
+#[test]
+fn queued_pattern_enters_at_the_end() {
+    let (mut dm, mut clock) = rig();
+    dm.set_step(1, 0, 0, 1);
+    to_step(&mut dm, &mut clock, 5);
+    dm.select(1);
+    to_step(&mut dm, &mut clock, 15);
+    assert_eq!((at(&dm, &clock), dm.queued_slot()), ((0, 15), Some(1)));
+    to_step(&mut dm, &mut clock, 16);
+    assert_eq!((at(&dm, &clock), dm.queued_slot()), ((1, 0), None));
+}
+
+#[test]
+fn selecting_the_playing_pattern_cancels_the_queue() {
+    let (mut dm, mut clock) = rig();
+    dm.set_step(0, 0, 0, 1);
+    to_step(&mut dm, &mut clock, 5);
+    dm.select(1);
+    dm.select(0);
+    assert_eq!(dm.queued_slot(), None);
+}
+
+#[test]
+fn chain_restarts_from_first_entry_after_stop() {
+    let (mut dm, mut clock) = rig();
+    dm.set_step(0, 0, 0, 1);
+    dm.set_chain(parse_chain("A B").unwrap());
+    dm.set_chain_on(true);
+    to_step(&mut dm, &mut clock, 20);
+    assert_eq!(at(&dm, &clock), (1, 4));
+    dm.stop_all(&mut clock);
+    dm.poll(&clock, ID); // sees the stopped clock
+    clock.start();
+    to_step(&mut dm, &mut clock, 0);
+    assert_eq!(at(&dm, &clock), (0, 0));
+}
+
+#[test]
+fn shrinking_the_playing_pattern_keeps_going() {
+    let (mut dm, mut clock) = rig();
+    dm.set_step(0, 0, 0, 1);
+    to_step(&mut dm, &mut clock, 10);
+    dm.set_shape(0, 4, [0; 6], 4);
+    for k in 11..51 {
+        to_step(&mut dm, &mut clock, k);
+        assert!(dm.position(&clock) < 4, "step {k}");
+    }
+}
+
+#[test]
+fn loading_a_song_while_playing_stays_in_range() {
+    let (mut dm, mut clock) = rig();
+    to_step(&mut dm, &mut clock, 10);
+    let mut song = DrumSong::default();
+    song.patterns[0].set_shape(3, [0; 6], 3);
+    dm.load_song(&song);
+    for k in 11..20 {
+        to_step(&mut dm, &mut clock, k);
+        assert!(dm.position(&clock) < 3, "step {k}");
+    }
+}
+
+#[test]
+fn chain_on_waits_for_the_pattern_end() {
+    let (mut dm, mut clock) = rig();
+    dm.set_step(1, 0, 0, 1);
+    dm.set_chain(parse_chain("B").unwrap());
+    to_step(&mut dm, &mut clock, 5);
+    dm.set_chain_on(true);
+    to_step(&mut dm, &mut clock, 15);
+    assert_eq!(at(&dm, &clock), (0, 15));
+    to_step(&mut dm, &mut clock, 16);
+    assert_eq!(at(&dm, &clock), (1, 0));
+}
+
+#[test]
+fn follower_joins_in_place() {
+    let (mut dm, mut clock) = rig();
+    dm.set_chain(parse_chain("A B").unwrap());
+    dm.set_chain_on(true);
+    clock.pos = 5.0; // step 20
+    dm.poll(&clock, ID);
+    assert_eq!(at(&dm, &clock), (1, 4));
+}
+
+#[test]
+fn no_double_hits_across_a_switch() {
+    let (mut dm, mut clock) = rig();
+    dm.set_step(0, 0, 15, 1);
+    dm.set_step(1, 0, 0, 1);
+    let mut got = to_step(&mut dm, &mut clock, 1);
+    dm.select(1);
+    got.extend(to_step(&mut dm, &mut clock, 20));
+    let (mut plain, mut c2) = rig();
+    plain.set_shape(0, 32, [0; 6], 4);
+    plain.set_step(0, 0, 15, 1);
+    plain.set_step(0, 0, 16, 1);
+    assert_eq!(got, to_step(&mut plain, &mut c2, 20));
 }

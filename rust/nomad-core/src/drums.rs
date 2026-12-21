@@ -7,13 +7,14 @@
 //! renders it off the audio thread and hands it over with `set_bank`.
 
 use crate::clock::{Clock, STEPS, StepGrid, StepTracker};
+use crate::drum_song::{Chain, DRUM_STEPS, DrumSong, PATTERNS, locate};
 use crate::drum_synth::render_one_shot;
 use crate::params::DRUM_PARAMS;
 
 pub const ACCENT_GAIN: f64 = 1.0;
 pub const NORMAL_GAIN: f64 = 0.6;
 pub const FADE_MS: f64 = 5.0;
-const TRACKS: usize = 6;
+const TRACKS: usize = crate::drum_song::DRUM_TRACKS;
 const CAP: usize = 2048;
 const BPM: usize = 18;
 const SWING: usize = 19;
@@ -45,8 +46,17 @@ struct Active {
 }
 
 pub struct DrumMachine {
-    pub steps: [[u8; STEPS]; TRACKS],
+    pub song: DrumSong,
     pub grid: StepGrid,
+    /// The pattern that plays (or loops, without a chain).
+    current: u8,
+    /// Grid step the chain, or the looping pattern, counts from.
+    origin: i64,
+    queued: Option<u8>,
+    /// The chain was switched on mid-run: it starts when this pattern ends.
+    chain_pending: bool,
+    /// Last grid step seen on the running clock; `None` while stopped.
+    last: Option<i64>,
     /// Drum parameter values, indexed like `DRUM_PARAMS`.
     pub values: [f64; 20],
     bank: [Vec<f32>; TRACKS],
@@ -66,7 +76,12 @@ impl DrumMachine {
             render_one_shot(t, sample_rate, values[3 * t], values[3 * t + 1])
         });
         let mut dm = DrumMachine {
-            steps: [[0; STEPS]; TRACKS],
+            song: DrumSong::default(),
+            current: 0,
+            origin: 0,
+            queued: None,
+            chain_pending: false,
+            last: None,
             grid: StepGrid::new(0.25, STEPS, values[SWING]),
             values,
             bank,
@@ -86,28 +101,131 @@ impl DrumMachine {
     }
 
     fn default_pattern(&mut self) {
-        self.clear_pattern();
+        let p = &mut self.song.patterns[0];
         for step in [0, 4, 8, 12] {
-            self.steps[0][step] = 1;
+            p.steps[0][step] = 1;
         }
-        self.steps[0][0] = 2;
+        p.steps[0][0] = 2;
         for step in [4, 12] {
-            self.steps[1][step] = 1;
+            p.steps[1][step] = 1;
         }
         for step in (0..STEPS).step_by(2) {
-            self.steps[4][step] = 1;
+            p.steps[4][step] = 1;
         }
     }
 
-    pub fn clear_pattern(&mut self) {
-        self.steps = [[0; STEPS]; TRACKS];
+    pub fn clear_pattern(&mut self, slot: usize) {
+        if let Some(p) = self.song.patterns.get_mut(slot) {
+            p.steps = [[0; DRUM_STEPS]; TRACKS];
+        }
     }
 
-    /// Level clamped to 0..=2 (off, normal, accent); bad track or step is ignored.
-    pub fn set_step(&mut self, track: usize, step: usize, level: u8) {
-        if track < TRACKS && step < STEPS {
-            self.steps[track][step] = level.min(2);
+    /// Level clamped to 0..=2 (off, normal, accent); bad indices are ignored.
+    pub fn set_step(&mut self, slot: usize, track: usize, step: usize, level: u8) {
+        if let Some(p) = self.song.patterns.get_mut(slot)
+            && track < TRACKS
+            && step < DRUM_STEPS
+        {
+            p.steps[track][step] = level.min(2);
         }
+    }
+
+    pub fn copy_pattern(&mut self, from: usize, to: usize) {
+        if from < PATTERNS && to < PATTERNS {
+            self.song.patterns[to] = self.song.patterns[from];
+        }
+    }
+
+    pub fn set_shape(&mut self, slot: usize, length: u8, track_len: [u8; TRACKS], group: u8) {
+        if let Some(p) = self.song.patterns.get_mut(slot) {
+            p.set_shape(length, track_len, group);
+        }
+    }
+
+    pub fn set_chain(&mut self, chain: Chain) {
+        self.song.chain = chain;
+    }
+
+    /// Running: switching on waits for the pattern's end, switching off loops what plays.
+    pub fn set_chain_on(&mut self, on: bool) {
+        if on == self.song.chain_on {
+            return;
+        }
+        match self.last {
+            Some(_) if on => self.chain_pending = true,
+            Some(k) => self.rebase(k),
+            None => {}
+        }
+        self.song.chain_on = on;
+    }
+
+    /// Stopped: that pattern is the one. Running: it enters when the playing one
+    /// ends, and the chain goes off; picking the playing one cancels the wait.
+    pub fn select(&mut self, slot: u8) {
+        if usize::from(slot) >= PATTERNS {
+            return;
+        }
+        let Some(k) = self.last else {
+            self.current = slot;
+            return;
+        };
+        self.rebase(k);
+        self.song.chain_on = false;
+        self.chain_pending = false;
+        self.queued = (slot != self.current).then_some(slot);
+    }
+
+    /// Count from the start of the pattern that plays at step `k`, without the chain.
+    fn rebase(&mut self, k: i64) {
+        let (slot, local) = self.locate(k);
+        self.current = slot;
+        self.origin = k - local as i64;
+        self.chain_pending = false;
+    }
+
+    /// A preset's song. The playing position carries on, on pattern A.
+    pub fn load_song(&mut self, song: &DrumSong) {
+        self.song.clone_from(song);
+        self.current = 0;
+        self.queued = None;
+        self.chain_pending = false;
+    }
+
+    /// Grid step -> (slot, step inside the pattern).
+    fn locate(&self, k: i64) -> (u8, usize) {
+        let rel = k - self.origin;
+        if self.song.chain_on
+            && !self.chain_pending
+            && let Some(at) = locate(&self.song.chain, &self.song.patterns, rel)
+        {
+            return at;
+        }
+        let len = i64::from(self.song.patterns[usize::from(self.current)].length.max(1));
+        (self.current, rel.rem_euclid(len) as usize)
+    }
+
+    /// The step under the playhead, or where PLAY will start.
+    fn here(&self, clock: &Clock) -> (u8, usize) {
+        if clock.running {
+            self.locate(self.grid.step_at(clock.pos))
+        } else if self.song.chain_on && self.song.chain.len > 0 {
+            (self.song.chain.entries[0].slot, 0)
+        } else {
+            (self.current, 0)
+        }
+    }
+
+    pub fn playing_slot(&self, clock: &Clock) -> u8 {
+        self.here(clock).0
+    }
+
+    pub fn queued_slot(&self) -> Option<u8> {
+        self.queued
+    }
+
+    /// Step inside the playing pattern, 0 when stopped.
+    pub fn position(&self, clock: &Clock) -> usize {
+        self.here(clock).1
     }
 
     /// Clamp through the drum registry and store; unknown ids are ignored.
@@ -167,14 +285,6 @@ impl DrumMachine {
         clock.running
     }
 
-    pub fn position(&self, clock: &Clock) -> usize {
-        if clock.running {
-            self.grid.pattern_step(self.grid.step_at(clock.pos))
-        } else {
-            0
-        }
-    }
-
     /// Nothing to render: clock stopped, no fade, no shot still sounding.
     pub fn is_idle(&self, clock: &Clock) -> bool {
         !clock.running
@@ -194,9 +304,21 @@ impl DrumMachine {
         }
     }
 
-    pub fn on_step(&mut self, step: usize) {
+    fn fire(&mut self, k: i64) {
+        self.last = Some(k);
+        // Whatever waits (a queued pattern, the chain) enters on a pattern's first step.
+        if (self.queued.is_some() || self.chain_pending) && self.locate(k).1 == 0 {
+            if let Some(slot) = self.queued.take() {
+                self.current = slot;
+            }
+            self.chain_pending = false;
+            self.origin = k;
+        }
+        let (slot, local) = self.locate(k);
+        self.current = slot;
+        let pattern = self.song.patterns[usize::from(slot)];
         for i in 0..TRACKS {
-            let level = self.steps[i][step];
+            let level = pattern.level(i, local);
             if level != 0 {
                 self.trigger(i, if level == 2 { ACCENT_GAIN } else { NORMAL_GAIN });
             }
@@ -204,8 +326,21 @@ impl DrumMachine {
     }
 
     pub fn poll(&mut self, clock: &Clock, clock_id: u64) {
-        if let Some(step) = self.tracker.poll(&self.grid, clock, clock_id) {
-            self.on_step(step);
+        let step = self.tracker.poll_abs(&self.grid, clock, clock_id);
+        // Stopped, or back at the start: the song starts over.
+        let restarted = self
+            .last
+            .is_some_and(|last| !clock.running || step.is_some_and(|k| k < last));
+        if restarted {
+            self.last = None;
+            self.origin = 0;
+            self.chain_pending = false;
+            if let Some(slot) = self.queued.take() {
+                self.current = slot;
+            }
+        }
+        if let Some(k) = step {
+            self.fire(k);
         }
     }
 

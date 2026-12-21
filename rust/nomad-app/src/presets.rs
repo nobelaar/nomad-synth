@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 use nomad_core::clock::STEPS;
+use nomad_core::drum_song::{DRUM_STEPS, DrumSong, PATTERNS, Pattern, format_chain, parse_chain};
 use nomad_core::drum_synth::render_one_shot;
 use nomad_core::engine::Kind;
 use nomad_core::mirror::{DrumSnapshot, SeqSnapshot};
@@ -103,14 +104,69 @@ pub fn check(kind: PresetKind, data: &Value) -> Result<(), String> {
             }
         }
         PresetKind::Drums => {
-            let ok = matches!(seq.get("steps"), Some(Value::Array(rows)) if rows.len() == TRACKS
-                && rows.iter().all(|r| ints(Some(r), STEPS, 0, 2)));
+            // The old format is one 6x16 pattern; the new one, eight and a chain.
+            let ok = match seq.get("patterns") {
+                None => rows_ok(seq.get("steps"), STEPS),
+                Some(Value::Array(patterns)) => {
+                    patterns.len() == PATTERNS
+                        && patterns.iter().all(pattern_ok)
+                        && seq["chain"]
+                            .as_str()
+                            .is_some_and(|c| parse_chain(c).is_ok())
+                        && seq["chain_on"].is_boolean()
+                }
+                Some(_) => false,
+            };
             if !ok {
                 return Err("bad pattern".into());
             }
         }
     }
     Ok(())
+}
+
+/// Six rows of `n` step levels.
+fn rows_ok(x: Option<&Value>, n: usize) -> bool {
+    matches!(x, Some(Value::Array(rows)) if rows.len() == TRACKS
+        && rows.iter().all(|r| ints(Some(r), n, 0, 2)))
+}
+
+fn pattern_ok(p: &Value) -> bool {
+    rows_ok(p.get("steps"), DRUM_STEPS)
+        && p["length"]
+            .as_u64()
+            .is_some_and(|n| (1..=DRUM_STEPS as u64).contains(&n))
+        && ints(p.get("tracks"), TRACKS, 0, DRUM_STEPS as i64)
+        && matches!(p["group"].as_u64(), Some(3 | 4))
+}
+
+/// The preset's `seq`, already checked, as a song. An old one is pattern A.
+fn song_of(seq: &Value) -> DrumSong {
+    let mut song = DrumSong::default();
+    let fill = |p: &mut Pattern, rows: &Value| {
+        for (t, row) in p.steps.iter_mut().enumerate() {
+            *row = u8_row(&rows[t]);
+        }
+    };
+    match seq["patterns"].as_array() {
+        None => fill(&mut song.patterns[0], &seq["steps"]),
+        Some(patterns) => {
+            for (p, v) in song.patterns.iter_mut().zip(patterns) {
+                fill(p, &v["steps"]);
+                p.set_shape(
+                    v["length"].as_u64().unwrap_or(16) as u8,
+                    u8_row(&v["tracks"]),
+                    v["group"].as_u64().unwrap_or(4) as u8,
+                );
+            }
+            song.chain = seq["chain"]
+                .as_str()
+                .and_then(|c| parse_chain(c).ok())
+                .unwrap_or_default();
+            song.chain_on = seq["chain_on"].as_bool().unwrap_or(false);
+        }
+    }
+    song
 }
 
 // ---- capture / apply ----------------------------------------------------------------------
@@ -141,7 +197,23 @@ pub fn capture(inst: &InstrumentView, name: &str) -> Value {
                     params.insert(s.name.into(), json!(v));
                 }
             }
-            json!({ "steps": d.steps })
+            let patterns: Vec<Value> = d
+                .song
+                .patterns
+                .iter()
+                .map(|p| {
+                    let steps: Vec<&[u8]> = p.steps.iter().map(|r| &r[..]).collect();
+                    json!({
+                        "steps": steps, "length": p.length,
+                        "tracks": p.track_len, "group": p.group,
+                    })
+                })
+                .collect();
+            json!({
+                "patterns": patterns,
+                "chain": format_chain(&d.song.chain),
+                "chain_on": d.song.chain_on,
+            })
         }
     };
     json!({
@@ -217,10 +289,9 @@ pub fn apply_commands(
                     });
                 }
             }
-            let rows = seq["steps"].as_array().expect("checked");
-            out.push(Command::DrumLoadPattern {
+            out.push(Command::DrumLoadSong {
                 id,
-                steps: std::array::from_fn(|t| u8_row(&rows[t])),
+                song: Box::new(song_of(seq)),
             });
             for t in 0..TRACKS {
                 out.push(Command::DrumSetBank {
