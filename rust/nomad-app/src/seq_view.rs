@@ -12,6 +12,7 @@ use nomad_runtime::mirror::SeqSnapshot;
 use crate::help::reg;
 use crate::model::{AppModel, InstrumentView};
 use crate::theme::{ACCENT, BG, GREEN, GREY, PLAYHEAD, TROUGH};
+use crate::widgets::knob::claim_wheel;
 use crate::widgets::selector::selector;
 
 pub const ACCENT_VEL: u8 = 127;
@@ -205,6 +206,9 @@ pub fn seq_view_ui(
         let r = ui
             .add(egui::DragValue::new(&mut len).range(1..=STEPS as u8))
             .labelled_by(len_label.id);
+        if r.hovered() {
+            claim_wheel(ui);
+        }
         if reg(r, "seq_len").changed() {
             send.push(Command::SeqLength { id, length: len });
         }
@@ -214,6 +218,9 @@ pub fn seq_view_ui(
         let r = ui
             .add(Slider::new(&mut gate, 5.0..=100.0).show_value(false))
             .labelled_by(gate_label.id);
+        if r.hovered() {
+            claim_wheel(ui);
+        }
         if reg(r, "seq_gate").changed() {
             send.push(Command::SeqGate {
                 id,

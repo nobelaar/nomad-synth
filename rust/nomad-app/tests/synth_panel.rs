@@ -283,3 +283,26 @@ fn glide_is_a_slider_that_sets_the_param() {
     let got = h.state().param(1, pid::GLIDE);
     assert!(got > 900.0, "glide {got}");
 }
+
+#[test]
+fn wheel_over_glide_changes_it() {
+    use egui::accesskit::Role;
+    let mut h = harness();
+    let c = h
+        .get_by_role_and_label(Role::Slider, "glide")
+        .rect()
+        .center();
+    h.event(Event::PointerMoved(c));
+    h.step();
+    h.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, 1.0),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.step();
+    step(&mut h);
+    let got = h.state().param(1, pid::GLIDE);
+    assert!(got > 0.0, "glide {got}");
+}

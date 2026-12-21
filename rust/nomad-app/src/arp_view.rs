@@ -10,6 +10,7 @@ use crate::help::reg;
 use crate::model::{AppModel, InstrumentView};
 use crate::seq_view::{DIVS, div_index, flat};
 use crate::theme::GREEN;
+use crate::widgets::knob::claim_wheel;
 use crate::widgets::selector::selector;
 
 const OCTAVES: [&str; 4] = ["1", "2", "3", "4"];
@@ -60,6 +61,9 @@ pub fn arp_view_ui(ui: &mut egui::Ui, inst: &InstrumentView, model: &mut AppMode
         let r = ui
             .add(Slider::new(&mut gate, 5.0..=100.0).show_value(false))
             .labelled_by(gate_label.id);
+        if r.hovered() {
+            claim_wheel(ui);
+        }
         if reg(r, "arp_gate").changed() {
             set(ArpSetting::Gate(gate / 100.0));
         }
