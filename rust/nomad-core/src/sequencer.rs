@@ -108,6 +108,19 @@ impl StepSequencer {
         self.gate
     }
 
+    /// Snapped to the allowed divisions; non-finite is ignored. A new value restarts the
+    /// step tracker: its step numbers count in the old grid, and a coarser one would
+    /// sit below `last` and stay silent until the clock restarts.
+    pub fn set_division(&mut self, d: f64) {
+        if d.is_finite() {
+            let snapped = snap_division(d);
+            if snapped != self.grid.division {
+                self.tracker = StepTracker::new();
+            }
+            self.grid.division = snapped;
+        }
+    }
+
     /// Clamp to [0.05, 1.0]; non-finite -> 0.5.
     pub fn set_gate(&mut self, v: f64) {
         self.gate = if v.is_finite() {
@@ -193,9 +206,7 @@ impl StepSequencer {
     /// `enabled` and REC untouched. Non-finite division or swing is ignored.
     pub fn load_pattern(&mut self, p: &SeqPattern) {
         self.set_gate(p.gate);
-        if p.division.is_finite() {
-            self.grid.division = snap_division(p.division);
-        }
+        self.set_division(p.division);
         self.grid.length = usize::from(p.length.clamp(1, STEPS as u8));
         if p.swing.is_finite() {
             self.grid.swing = p.swing.clamp(0.0, 0.6);

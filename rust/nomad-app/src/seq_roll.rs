@@ -29,8 +29,22 @@ pub fn auto_base(snap: &SeqSnapshot) -> u8 {
     if lo > hi {
         return 48;
     }
-    let mid = (i32::from(lo) + i32::from(hi)) / 2;
-    ((mid - 12).div_euclid(12) * 12).clamp(0, MAX_BASE) as u8
+    let (lo, hi) = (i32::from(lo), i32::from(hi));
+    let rows = i32::from(ROWS);
+    let centered = ((lo + hi) / 2 - 12).div_euclid(12) * 12;
+    let from_c = lo / 12 * 12;
+    // Centering can cut a note that does fit: then start at the lowest C, or at the
+    // lowest note itself when even that cuts the top.
+    let base = if lo >= centered && hi < centered + rows {
+        centered
+    } else if hi < from_c + rows {
+        from_c
+    } else if hi - lo < rows {
+        lo
+    } else {
+        centered
+    };
+    base.clamp(0, MAX_BASE) as u8
 }
 
 /// `auto_base` moved `shift` octaves, kept inside MIDI range.

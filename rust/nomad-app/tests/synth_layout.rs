@@ -77,3 +77,12 @@ fn hidden_and_master_are_absent() {
     assert_eq!(selector_labels(pid::OSC1_WAVE).len(), 4);
     assert_eq!(selector_offset(pid::POLYPHONY), 1);
 }
+
+#[test]
+fn only_glide_is_a_slider() {
+    use nomad_app::synth_layout::is_slider;
+    use nomad_core::params::{SYNTH_PARAMS, pid};
+    assert!(is_slider(pid::GLIDE));
+    let others = (0..SYNTH_PARAMS.len()).filter(|&p| p != pid::GLIDE);
+    assert!(others.into_iter().all(|p| !is_slider(p)));
+}

@@ -256,3 +256,30 @@ fn mirror_change_from_outside_updates_knob() {
     h.run_steps(3);
     assert!(h.query_by_label("cutoff 5.00 kHz").is_some());
 }
+
+#[test]
+fn glide_is_a_slider_that_sets_the_param() {
+    use egui::accesskit::Role;
+    let mut h = harness();
+    let rect = h.get_by_role_and_label(Role::Slider, "glide").rect();
+    let p = egui::pos2(rect.right() - 2.0, rect.center().y);
+    h.event(Event::PointerMoved(p));
+    h.step();
+    h.event(Event::PointerButton {
+        pos: p,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    h.event(Event::PointerButton {
+        pos: p,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    step(&mut h);
+    let got = h.state().param(1, pid::GLIDE);
+    assert!(got > 900.0, "glide {got}");
+}

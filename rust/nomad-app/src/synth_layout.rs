@@ -146,6 +146,12 @@ pub fn widget_kind(p: usize) -> WidgetKind {
     }
 }
 
+/// Drawn as a horizontal slider instead of a knob (still `WidgetKind::Knob` for the
+/// Python-parity kinds table).
+pub fn is_slider(p: usize) -> bool {
+    name(p) == "glide"
+}
+
 /// Button labels of a selector (empty for knobs).
 pub fn selector_labels(p: usize) -> &'static [&'static str] {
     let n = name(p);
