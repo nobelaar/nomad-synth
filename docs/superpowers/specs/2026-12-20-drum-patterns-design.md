@@ -25,6 +25,7 @@ teclas MIDI asignables y más flexibilidad de sonido con kits por estilo.
   después se puedan sumar.
 - Grupos anidados en el texto (`(A B)*2`).
 - Lanzar patrones desde MIDI.
+- Tresillos; y pistas que giren libres más allá del final del patrón **(mi decisión)**.
 - Swing por patrón: sigue siendo uno por máquina **(mi decisión)**.
 
 ## Anti-objetivos
@@ -48,6 +49,8 @@ teclas MIDI asignables y más flexibilidad de sonido con kits por estilo.
 - 8 slots, `A` a `H` **(mi decisión)**.
 - Cada uno: 6 filas, largo de 1 a 32 pasos de 1/16, y agrupado visual de 3 o 4 pasos
   (para leer un 6/8 o un 4/4; no cambia el sonido). 3/4 = 12 pasos, 5/4 = 20.
+- Cada pista puede tener un largo propio más corto que el del patrón: se repite adentro y vuelve
+  a empezar con el patrón (bombo en 16, hat en 12). Por defecto, el del patrón **(mi decisión)**.
 - La batería usa su propia constante de 32 pasos; `STEPS = 16` del Synth no cambia.
 - Achicar el largo no borra los pasos que quedan afuera.
 
@@ -87,7 +90,7 @@ KICK   ◯ ◯ ◯  ■□□□ ■□□□ ■□□□ ■□□□   [1-16]
 - `DUPLICAR` copia al primer slot vacío. `CLEAR` borra el patrón en edición.
 
 ### Presets
-- Guardan patrones, largos, agrupado, cadena y si está prendida.
+- Guardan patrones, largos (del patrón y de cada pista), agrupado, cadena y si está prendida.
 - Un preset viejo (6 filas de 16) carga como `A`, largo 16, cadena apagada; los otros slots
   quedan vacíos.
 - Las pruebas que comparan byte a byte con los presets de Python cambian a propósito; esas
@@ -95,10 +98,10 @@ KICK   ◯ ◯ ◯  ■□□□ ■□□□ ■□□□ ■□□□   [1-16]
 
 ### MCP
 - `drum_set_step` y `drum_clear` suman `pattern` opcional (por defecto `A`); `step` pasa a 0-31.
-- Nuevas: `drum_pattern` (largo, agrupado), `drum_chain` (texto, on/off), `drum_select`.
+- Nuevas: `drum_pattern` (largos, agrupado), `drum_chain` (texto, on/off), `drum_select`.
 
 ## Pruebas
-- Núcleo: cadena con largos distintos, largo impar con swing, seguidor que entra a mitad,
+- Núcleo: cadena con largos distintos, pista más corta que su patrón, largo impar con swing, seguidor que entra a mitad,
   cambio en vivo sin golpes dobles ni perdidos.
 - `no_alloc`: un cambio de patrón en el borde.
 - Presets: viejo carga; nuevo va y vuelve igual.
