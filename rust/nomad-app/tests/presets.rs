@@ -6,6 +6,7 @@ use nomad_app::model::{AppModel, InstrumentView, initial_views};
 use nomad_app::presets::{
     Origin, PresetKind, PresetStore, apply_commands, capture, check, dumps, factory, slug,
 };
+use nomad_core::drum_song::parse_chain;
 use nomad_core::drum_synth::render_one_shot;
 use nomad_core::engine::{Engine, InstrumentId};
 use nomad_runtime::{AudioCore, Command, create};
@@ -57,6 +58,15 @@ fn same(a: &Value, b: &Value) -> bool {
         }
         _ => a == b,
     }
+}
+
+/// The captured (new format) pattern A holds the old format's 6x16 rows.
+fn same_pattern_a(new: &Value, old: &Value) -> bool {
+    let rows = new["seq"]["patterns"][0]["steps"].as_array().unwrap();
+    let want = old["seq"]["steps"].as_array().unwrap();
+    rows.iter()
+        .zip(want)
+        .all(|(r, w)| r.as_array().unwrap()[..16] == w.as_array().unwrap()[..])
 }
 
 struct Rig {
@@ -243,11 +253,17 @@ fn save_is_byte_identical_to_python() {
         let store = PresetStore::new(Some(dir.clone()));
         assert_eq!(store.save(kind(k), name, &captured).unwrap(), name);
         let mine = std::fs::read(dir.join(k).join(format!("{name}.json"))).unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&mine),
-            String::from_utf8_lossy(&bytes),
-            "{k}"
-        );
+        // Drum presets now save patterns and chain: only the synth bytes stay Python's.
+        if k == "synth" {
+            assert_eq!(
+                String::from_utf8_lossy(&mine),
+                String::from_utf8_lossy(&bytes),
+                "{k}"
+            );
+        } else {
+            assert_eq!(captured["params"], loaded["params"]);
+            assert!(same_pattern_a(&captured, &loaded));
+        }
     }
 }
 
@@ -302,7 +318,9 @@ fn drum_apply_regenerates_shots_and_keeps_bpm() {
     rig.render();
     let v = rig.view(DRUMS);
     assert_eq!(v.shared.eff_bpm.get(), 128.0);
-    assert!(same(&capture(&v, "Breakbeat"), &breakbeat));
+    let got = capture(&v, "Breakbeat");
+    assert!(same(&got["params"], &breakbeat["params"]));
+    assert!(same_pattern_a(&got, &breakbeat));
     // The six replaced shots come back to be freed on this side.
     assert!(rig.model.tick() >= 6);
 }
@@ -331,5 +349,91 @@ fn every_factory_preset_is_valid() {
         for p in factory(k) {
             assert_eq!(check(k, &p), Ok(()), "{}", p["name"]);
         }
+    }
+}
+
+#[test]
+fn old_drum_preset_loads_as_pattern_a() {
+    let mut rig = Rig::new();
+    let breakbeat = factory(PresetKind::Drums).remove(1);
+    rig.apply(DRUMS, &breakbeat);
+    let got = capture(&rig.view(DRUMS), "x");
+    assert!(same_pattern_a(&got, &breakbeat));
+    assert_eq!(got["seq"]["patterns"][0]["length"], 16);
+    let b = &got["seq"]["patterns"][1]["steps"];
+    assert!(
+        b.as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r.as_array().unwrap())
+            .all(|x| *x == 0)
+    );
+    assert_eq!(got["seq"]["chain_on"], false);
+}
+
+#[test]
+fn drum_song_survives_save_and_load() {
+    let mut rig = Rig::new();
+    for c in [
+        Command::DrumSetStep {
+            id: DRUMS,
+            slot: 2,
+            track: 4,
+            step: 11,
+            level: 2,
+        },
+        Command::DrumShape {
+            id: DRUMS,
+            slot: 2,
+            length: 12,
+            track_len: [0, 0, 0, 0, 6, 0],
+            group: 3,
+        },
+        Command::DrumChain {
+            id: DRUMS,
+            chain: parse_chain("A C*2").unwrap(),
+        },
+        Command::DrumChainOn {
+            id: DRUMS,
+            on: true,
+        },
+    ] {
+        rig.model.send(c);
+    }
+    rig.render();
+    let saved = capture(&rig.view(DRUMS), "cancion");
+    let text = dumps(&saved);
+    let mut other = Rig::new();
+    other.apply(DRUMS, &serde_json::from_str(&text).unwrap());
+    let loaded = capture(&other.view(DRUMS), "cancion");
+    assert_eq!(loaded["seq"], saved["seq"]);
+    assert_eq!(loaded["seq"]["chain"], "A C*2");
+    assert_eq!(loaded["seq"]["patterns"][2]["steps"][4][11], 2);
+    assert_eq!(loaded["seq"]["patterns"][2]["tracks"][4], 6);
+}
+
+#[test]
+fn bad_drum_song_is_rejected() {
+    let rig = Rig::new();
+    let good = capture(&rig.view(DRUMS), "x");
+    assert!(check(PresetKind::Drums, &good).is_ok());
+    let breaks: [fn(&mut Value); 5] = [
+        |p| {
+            p["seq"]["patterns"].as_array_mut().unwrap().pop();
+        },
+        |p| p["seq"]["patterns"][0]["length"] = 33.into(),
+        |p| p["seq"]["chain"] = "Z".into(),
+        |p| {
+            p["seq"]["patterns"][0]["steps"][0]
+                .as_array_mut()
+                .unwrap()
+                .pop();
+        },
+        |p| p["seq"]["patterns"][0]["group"] = 5.into(),
+    ];
+    for (i, f) in breaks.iter().enumerate() {
+        let mut bad = good.clone();
+        f(&mut bad);
+        assert!(check(PresetKind::Drums, &bad).is_err(), "{i}");
     }
 }

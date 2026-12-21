@@ -622,10 +622,10 @@ fn drum_tools_edit_and_trigger() {
     )
     .unwrap();
     let j = call(&mut h, "get_instrument", json!({ "id": id })).unwrap();
-    assert_eq!(j["seq"]["steps"][2][5], 2);
+    assert_eq!(j["seq"]["patterns"][0]["steps"][2][5], 2);
     call(&mut h, "drum_clear", json!({ "id": id })).unwrap();
     let j = call(&mut h, "get_instrument", json!({ "id": id })).unwrap();
-    assert_eq!(j["seq"]["steps"][2][5], 0);
+    assert_eq!(j["seq"]["patterns"][0]["steps"][2][5], 0);
     call(&mut h, "drum_trigger", json!({ "id": id, "track": 0 })).unwrap();
     assert!(call(&mut h, "drum_trigger", json!({ "id": id, "track": 6 })).is_err());
     assert!(
